@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from aiplatform.agents import regulatory_analyzer, regulatory_collector, regulatory_manual
 from aiplatform.agents.regulatory_notifier import manual_source_reminder
+from pydantic import SecretStr
 
 # --- category parsing --------------------------------------------------------------------------
 
@@ -425,6 +426,8 @@ def test_reanalyze_defaults_to_a_proposal(reg_handler, monkeypatch):
 def test_new_manual_documents_use_the_stronger_model(monkeypatch):
     monkeypatch.setattr(regulatory_analyzer.settings, "llm_provider", "openai")
     monkeypatch.setattr(regulatory_analyzer.settings, "regulatory_new_document_model", "gpt-4o")
+    # CI has no OPENAI_API_KEY; the client refuses to build without one
+    monkeypatch.setattr(regulatory_analyzer.settings, "openai_api_key", SecretStr("sk-test-openai"))
     default = object()
     provider = regulatory_analyzer._new_document_provider(default)
     assert provider is not default and provider.default_chat_model == "gpt-4o"
