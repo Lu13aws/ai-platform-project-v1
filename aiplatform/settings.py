@@ -91,6 +91,9 @@ class Settings(BaseSettings):
 
     openai_api_key: SecretStr = Field(default=SecretStr(""))
     openai_chat_model: str = "gpt-4o-mini"
+    # New manual regulatory documents (a few per year, ~25k tokens each): gpt-4o-mini twice described
+    # the AI Omnibus' relaxed AI-literacy duty as a new obligation; gpt-4o got the direction right.
+    regulatory_new_document_model: str = "gpt-4o"
     openai_embedding_model: str = "text-embedding-3-small"
     openai_embedding_dimensions: int = 1536
 

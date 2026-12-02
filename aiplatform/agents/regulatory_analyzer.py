@@ -40,7 +40,11 @@ from aiplatform.storage.s3 import S3Client
 
 _MAX_DIFF_CHARS = 3_000   # maximum diff text sent to LLM
 _MAX_CONTEXT_CHARS = 500  # surrounding context from each document version
-_NEW_DOC_PART_CHARS = 4_000  # new manual source: chars from the start and from the operative part
+_NEW_DOC_PART_CHARS = 4_000  # new manual source: chars from the start of the operative part
+# New manual source: everything before the operative part (title + recitals), up to this many chars.
+# Recitals explain each amendment; the AI Omnibus has ~81k chars of them and mentions the postponed
+# high-risk deadlines only after ~67k. An 8k excerpt (until 2026-12-02) inverted its Art. 4 change.
+_NEW_DOC_MAX_CHARS = 90_000
 _OPERATIVE_PART_RE = re.compile(r"^\s*(Artikel|Article|Art\.)\s+1\b", re.MULTILINE)
 
 _VALID_IMPACT_LEVELS = {"High", "Medium", "Low"}
@@ -93,13 +97,17 @@ regulation or a new annual report). Assess what it introduces or changes and the
 Document: {name}
 Domain: {domain}
 
---- DOCUMENT EXCERPT (start of the document, then start of the operative part) ---
+--- DOCUMENT EXCERPT (title and recitals, then start of the operative part) ---
 {excerpt}
 --- END OF EXCERPT ---
 
+Be precise about the direction of each change: say whether obligations are introduced, relaxed,
+removed or postponed, and name new application dates. Do not describe a relaxed obligation as a
+new one. Mention only changes stated in the excerpt.
+
 Respond with this exact JSON structure:
 {{
-  "diff_summary": "2-4 sentences describing what this document introduces or changes and what it means for a data/AI team",
+  "diff_summary": "3-5 sentences: the most important changes (with their direction and dates) and what they mean for a data/AI team",
   "impact_level": "High or Medium or Low",
   "category": "Privacy or AI or Cybersecurity or Compliance"
 }}
@@ -265,6 +273,7 @@ class RegulatoryAnalyzerAgent:
         return _parse_and_validate(response.content)
 
     async def _analyze_new_document(self, provider, source: RegulatorySource, text: str) -> dict:
+        provider = _new_document_provider(provider)
         prompt = _USER_PROMPT_NEW_DOCUMENT.format(
             name=source.name,
             domain=source.domain,
@@ -291,12 +300,26 @@ class RegulatoryAnalyzerAgent:
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
+def _new_document_provider(default):
+    """Stronger model for new manual documents (settings.regulatory_new_document_model), OpenAI only."""
+    if settings.llm_provider != "openai" or not settings.regulatory_new_document_model:
+        return default
+    from aiplatform.llm.openai_provider import OpenAIProvider
+    return OpenAIProvider(
+        api_key=settings.openai_api_key.get_secret_value(),
+        chat_model=settings.regulatory_new_document_model,
+        embedding_model=settings.openai_embedding_model,
+        temperature=settings.llm_temperature,
+        max_tokens=settings.llm_max_tokens,
+    )
+
+
 def _document_excerpt(text: str) -> str:
-    """Start of the document (title, recitals) plus the start of the operative part (Article 1)."""
-    head = text[:_NEW_DOC_PART_CHARS]
+    """Title and recitals (up to _NEW_DOC_MAX_CHARS) plus the start of the operative part (Article 1)."""
     match = _OPERATIVE_PART_RE.search(text, _NEW_DOC_PART_CHARS)
     if not match:
-        return text[: 2 * _NEW_DOC_PART_CHARS]
+        return text[:_NEW_DOC_MAX_CHARS]
+    head = text[: min(match.start(), _NEW_DOC_MAX_CHARS)]
     return head + "\n[...]\n" + text[match.start(): match.start() + _NEW_DOC_PART_CHARS]
 
 

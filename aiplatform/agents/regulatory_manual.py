@@ -16,6 +16,7 @@ Both default to a dry run. Manual sources are RegulatorySource rows with active=
 """
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,7 +25,11 @@ from io import BytesIO
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aiplatform.storage.regulatory_models import RegulatoryDocument, RegulatorySource
+from aiplatform.storage.regulatory_models import (
+    RegulatoryChange,
+    RegulatoryDocument,
+    RegulatorySource,
+)
 from aiplatform.storage.s3 import S3Client
 
 INBOX_PREFIX = "regulatory/manual-inbox/"
@@ -86,10 +91,17 @@ async def ingest_pdf(
     domain: str,
     dry_run: bool = True,
     s3: S3Client | None = None,
+    approved: dict | None = None,
 ) -> IngestResult:
-    """Store a hand-downloaded PDF as the latest version of a manual source."""
+    """Store a hand-downloaded PDF as the latest version of a manual source.
+
+    approved: an owner-approved rating {diff_summary, impact_level, category}. It is stored as the
+    change record right away, so the analyzer does not rate the document again (the model could
+    answer differently from the text the owner approved).
+    """
     if domain not in VALID_DOMAINS:
         raise ValueError(f"domain must be one of {sorted(VALID_DOMAINS)}, got {domain!r}")
+    rating = _validated_rating(approved) if approved else None
     text = extract_pdf_text(raw)
     if not text.strip():
         raise ValueError("no text extracted - a scanned PDF without OCR?")
@@ -124,7 +136,23 @@ async def ingest_pdf(
     if latest is not None:
         await session.execute(update(RegulatoryDocument)
                               .where(RegulatoryDocument.id == latest.id).values(is_latest=False))
-    session.add(RegulatoryDocument(source_id=source.id, content_hash=content_hash, s3_key=s3_key,
-                                   text_length=len(text), is_latest=True, fetched_at=now))
+    document = RegulatoryDocument(source_id=source.id, content_hash=content_hash, s3_key=s3_key,
+                                  text_length=len(text), is_latest=True, fetched_at=now)
+    session.add(document)
+    if rating:
+        await session.flush()  # document.id
+        session.add(RegulatoryChange(source_id=source.id, previous_document_id=latest.id if latest else None,
+                                     new_document_id=document.id, detected_at=now, **rating))
     source.last_checked_at = now
     return IngestResult(dry_run, source_name, outcome, len(text), content_hash, s3_key)
+
+
+def _validated_rating(approved: dict) -> dict:
+    from aiplatform.agents.regulatory_analyzer import _parse_and_validate
+    missing = {"diff_summary", "impact_level", "category"} - set(approved)
+    if missing:
+        raise ValueError(f"approved needs {sorted(missing)}")
+    rating = _parse_and_validate(json.dumps(approved))  # same validation as LLM output
+    if rating["impact_level"].lower() != str(approved["impact_level"]).lower() or not rating["diff_summary"].strip():
+        raise ValueError(f"invalid approved values: {approved}")
+    return rating

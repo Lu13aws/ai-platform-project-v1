@@ -67,8 +67,15 @@ def test_excerpt_takes_the_start_and_the_operative_part():
     text = recitals + "Artikel 1\nÄnderung der Verordnung (EU) 2024/1689\nArtikel 113 erhält folgende Fassung"
     excerpt = regulatory_analyzer._document_excerpt(text)
     assert excerpt.startswith("VERORDNUNG (EU) 2026/1744")
+    assert recitals in excerpt  # all recitals: they explain each amendment
     assert "Artikel 1\nÄnderung der Verordnung (EU) 2024/1689" in excerpt
-    assert len(excerpt) <= 2 * regulatory_analyzer._NEW_DOC_PART_CHARS + 10
+
+
+def test_excerpt_caps_very_long_recitals():
+    text = "VERORDNUNG\n" + "(1) Erwägungsgrund.\n" * 10_000 + "Artikel 1\nÄnderung"
+    excerpt = regulatory_analyzer._document_excerpt(text)
+    assert len(excerpt) <= regulatory_analyzer._NEW_DOC_MAX_CHARS + regulatory_analyzer._NEW_DOC_PART_CHARS + 10
+    assert excerpt.endswith("Artikel 1\nÄnderung")
 
 
 def test_excerpt_without_operative_part_is_the_start():
@@ -337,3 +344,108 @@ def test_analyzer_restores_the_previous_version_when_only_noise_changed(monkeypa
 def test_ingest_result_does_not_overwrite_the_handler_status():
     result = regulatory_manual.IngestResult(True, "X", "new_source", 1, "h").as_dict()
     assert "status" not in result and result["outcome"] == "new_source"
+
+
+# --- reanalyze ---------------------------------------------------------------------------------
+
+from aiplatform.agents import regulatory_reanalyze  # noqa: E402
+
+
+class _ReanalyzeSession:
+    def __init__(self, source, doc, change, report):
+        self.results = [source, doc, change]
+        self.report, self.executed, self.deleted = report, [], []
+
+    async def scalar(self, _stmt):
+        return self.results.pop(0)
+
+    async def get(self, _model, _id):
+        return self.report
+
+    async def execute(self, stmt):
+        self.executed.append(str(stmt))
+        return SimpleNamespace(rowcount=1)
+
+    async def delete(self, obj):
+        self.deleted.append(obj)
+
+    async def flush(self):
+        pass
+
+
+def _reanalyze_fixture():
+    source = SimpleNamespace(id="s1", name="EU AI Act Omnibus (2026/1744)", active=False)
+    doc = SimpleNamespace(id="d1")
+    change = SimpleNamespace(diff_summary="wrong", impact_level="High", category="AI",
+                             report_id="r1", previous_document_id=None)
+    report = SimpleNamespace(id="r1", s3_key_json="regulatory/reports/2026/12/regulatory_x.json")
+    return _ReanalyzeSession(source, doc, change, report), change, report
+
+
+APPROVED = {"diff_summary": "Relaxes the AI literacy duty and postpones high-risk deadlines.",
+            "impact_level": "High", "category": "AI"}
+
+
+def test_apply_stores_the_approved_text_and_withdraws_the_report():
+    session, change, report = _reanalyze_fixture()
+    result = asyncio.run(regulatory_reanalyze.apply(session, "EU AI Act Omnibus (2026/1744)", APPROVED))
+    assert change.diff_summary == APPROVED["diff_summary"]
+    assert session.deleted == [report]
+    assert any("UPDATE regulatory_changes" in s for s in session.executed)  # unlink the report's changes
+    assert any("DELETE FROM documents" in s for s in session.executed)      # its AI-chat index entry
+    assert result["withdrawn_report"]["report"] == report.s3_key_json
+
+
+@pytest.mark.parametrize("approved", [{}, {**APPROVED, "impact_level": "Critical"}, {**APPROVED, "diff_summary": " "}])
+def test_apply_rejects_incomplete_or_invalid_approval(approved):
+    session, change, _ = _reanalyze_fixture()
+    with pytest.raises(ValueError):
+        asyncio.run(regulatory_reanalyze.apply(session, "EU AI Act Omnibus (2026/1744)", approved))
+    assert change.diff_summary == "wrong"
+
+
+def test_reanalyze_real_run_needs_an_approval(reg_handler, monkeypatch):
+    monkeypatch.setattr(reg_handler, "_reanalyze", lambda *a: pytest.fail("must not run"))
+    result = reg_handler.handler({"action": "reanalyze", "source_name": "X", "dry_run": False}, None)
+    assert result["status"] == "error" and "approved" in result["error"]
+
+
+def test_reanalyze_defaults_to_a_proposal(reg_handler, monkeypatch):
+    seen = []
+
+    async def fake(name, approved, dry_run):
+        seen.append(dry_run)
+        return {"dry_run": dry_run}
+
+    monkeypatch.setattr(reg_handler, "_reanalyze", fake)
+    reg_handler.handler({"action": "reanalyze", "source_name": "X"}, None)
+    assert seen == [True]
+
+
+def test_new_manual_documents_use_the_stronger_model(monkeypatch):
+    monkeypatch.setattr(regulatory_analyzer.settings, "llm_provider", "openai")
+    monkeypatch.setattr(regulatory_analyzer.settings, "regulatory_new_document_model", "gpt-4o")
+    default = object()
+    provider = regulatory_analyzer._new_document_provider(default)
+    assert provider is not default and provider.default_chat_model == "gpt-4o"
+    monkeypatch.setattr(regulatory_analyzer.settings, "regulatory_new_document_model", "")
+    assert regulatory_analyzer._new_document_provider(default) is default
+
+
+def test_ingest_with_an_approved_rating_stores_the_change_record(pdf_text):
+    session = _ManualSession([])
+    session._scalar_results = [None]
+    asyncio.run(regulatory_manual.ingest_pdf(
+        session, b"Risikomonitor 2026", "FINMA Risk Monitor 2026", "Compliance",
+        dry_run=False, s3=SimpleNamespace(upload=AsyncMock()), approved=APPROVED))
+    source, document, change = session.added
+    assert change.new_document_id == document.id and change.previous_document_id is None
+    assert (change.diff_summary, change.impact_level, change.category) == (
+        APPROVED["diff_summary"], "High", "AI")
+
+
+def test_ingest_rejects_an_invalid_approval_before_touching_anything(pdf_text):
+    session = _ManualSession([])
+    with pytest.raises(ValueError):
+        asyncio.run(regulatory_manual.ingest_pdf(session, b"x", "X", "AI", dry_run=False, approved={"impact_level": "High"}))
+    assert session.added == []
