@@ -71,6 +71,9 @@ def _build_message(
         lines += ["", f"{report_result.change_count} regulatory change(s) detected this run."]
         lines += ["Review the full report for impact summaries and diff details."]
 
+    if report_result and report_result.manual_sources:
+        lines += ["", *manual_source_reminder(report_result.manual_sources, datetime.now(UTC))]
+
     if report_result and report_result.html_s3_uri:
         s3_uri = report_result.html_s3_uri
         lines += [
@@ -83,3 +86,29 @@ def _build_message(
 
     lines += ["", "— AI Platform · bridging-data.com"]
     return "\n".join(lines)
+
+
+# A manual source not checked for this long is flagged in the monthly mail.
+MANUAL_CHECK_DUE_DAYS = 90
+
+
+def manual_source_reminder(sources: list[tuple[str, datetime | None]], now: datetime) -> list[str]:
+    """Lines listing the manual sources with their last check; overdue ones are marked."""
+    lines = ["Manual sources (checked by hand, not collected):"]
+    overdue = 0
+    for name, checked in sorted(sources):
+        if checked is None:
+            lines.append(f"  [DUE] {name}: never checked")
+            overdue += 1
+            continue
+        days = (now - checked).days
+        due = days >= MANUAL_CHECK_DUE_DAYS
+        overdue += due
+        lines.append(f"  {'[DUE] ' if due else ''}{name}: last checked {checked:%Y-%m-%d} ({days} days ago)")
+    if overdue:
+        lines.append(
+            f"{overdue} source(s) due: check the official page; if unchanged invoke "
+            '{"action": "manual_check", "dry_run": false}, if there is a new version use "manual_ingest" '
+            "(see README, Regulatory Radar)."
+        )
+    return lines

@@ -12,12 +12,19 @@ Each agent runs in its own DB session so failures in later phases
 do not roll back earlier committed data.
 
 Triggered by EventBridge monthly schedule (1st of month, 07:00 UTC).
+
+Manual sources (aiplatform/agents/regulatory_manual.py), direct invoke, dry run unless "dry_run": false:
+  {"action": "manual_check"[, "sources": [names]]}  — checked by hand, no new version: set last_checked_at
+  {"action": "manual_ingest", "s3_key": "regulatory/manual-inbox/<file>.pdf",
+   "source_name": "...", "domain": "AI|Privacy|Cybersecurity|Compliance"}
+                                                      — store a hand-downloaded PDF as the latest version
 """
 
 import asyncio
 import json
 import traceback
 
+from aiplatform.agents import regulatory_manual
 from aiplatform.agents.regulatory_analyzer import RegulatoryAnalyzerAgent
 from aiplatform.agents.regulatory_collector import RegulatoryCollectorAgent
 from aiplatform.agents.regulatory_notifier import RegulatoryNotifierAgent
@@ -25,6 +32,7 @@ from aiplatform.agents.regulatory_reporter import RegulatoryReporterAgent
 from aiplatform.agents.report_indexer import ReportIndexerAgent
 from aiplatform.smoke import handle_smoke_test
 from aiplatform.storage.database import engine, get_async_session
+from aiplatform.storage.s3 import S3Client
 
 
 async def _run_pipeline() -> dict:
@@ -66,10 +74,45 @@ async def _run_pipeline() -> dict:
         await engine.dispose()
 
 
+async def _manual_check(names: list[str] | None, dry_run: bool) -> dict:
+    try:
+        async with get_async_session() as session:
+            return await regulatory_manual.mark_checked(session, names, dry_run=dry_run)
+    finally:
+        await engine.dispose()
+
+
+async def _manual_ingest(s3_key: str, source_name: str, domain: str, dry_run: bool) -> dict:
+    if not s3_key.startswith(regulatory_manual.INBOX_PREFIX) or not s3_key.lower().endswith(".pdf"):
+        return {"dry_run": dry_run, "error": f"s3_key must be a .pdf under {regulatory_manual.INBOX_PREFIX}"}
+    try:
+        s3 = S3Client()
+        raw = await s3.download(s3_key)
+        async with get_async_session() as session:
+            result = await regulatory_manual.ingest_pdf(session, raw, source_name, domain, dry_run=dry_run, s3=s3)
+        return result.as_dict()
+    finally:
+        await engine.dispose()
+
+
 def handler(event, context):
     smoke = handle_smoke_test(event, "regulatory-pipeline")
     if smoke is not None:
         return smoke
+    # anything but an explicit false stays a dry run
+    dry_run = event.get("dry_run") is not False
+    if event.get("action") == "manual_check":
+        result = asyncio.run(_manual_check(event.get("sources"), dry_run))
+        return {"status": "error" if "error" in result else "ok", **result}
+    if event.get("action") == "manual_ingest":
+        missing = [k for k in ("s3_key", "source_name", "domain") if not event.get(k)]
+        if missing:
+            return {"status": "error", "error": f"missing: {missing}"}
+        try:
+            result = asyncio.run(_manual_ingest(event["s3_key"], event["source_name"], event["domain"], dry_run))
+        except ValueError as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "error" if "error" in result else "ok", **result}
     try:
         results = asyncio.run(_run_pipeline())
         return {

@@ -38,6 +38,7 @@ class _FetchedDocument:
     text_content: str
     content_hash: str
     extension: str  # "html" or "pdf"
+    legacy_hash: str = ""  # hash of the unnormalized text, as stored before 2026-12-02
 
 
 @dataclass
@@ -93,7 +94,10 @@ class RegulatoryCollectorAgent:
             try:
                 latest = await self._get_latest(session, doc.source.id)
 
-                if latest and latest.content_hash == doc.content_hash:
+                if latest and (
+                    latest.content_hash in (doc.content_hash, doc.legacy_hash)
+                    or await _same_after_normalizing(s3, latest, doc)
+                ):
                     result.unchanged += 1
                     print(f"  [skip]  {source_name}: unchanged")
                     doc.source.last_checked_at = now
@@ -150,7 +154,7 @@ class RegulatoryCollectorAgent:
             ext = "html"
 
         text = text[:_MAX_TEXT_LENGTH]
-        content_hash = hashlib.sha256(text.encode()).hexdigest()
+        content_hash = hashlib.sha256(_normalize_for_hash(text).encode()).hexdigest()
 
         return _FetchedDocument(
             source=source,
@@ -158,6 +162,7 @@ class RegulatoryCollectorAgent:
             text_content=text,
             content_hash=content_hash,
             extension=ext,
+            legacy_hash=hashlib.sha256(text.encode()).hexdigest(),
         )
 
     async def _get_latest(
@@ -173,6 +178,35 @@ class RegulatoryCollectorAgent:
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
+
+# Live counters on project pages ("GitHub Stars\n6634") change every month without any change to
+# the document; the OWASP Top 10 page triggered two "changes" in a row only because of its star count.
+_COUNTER_RE = re.compile(
+    r"^(github stars|stars|forks|watchers|downloads|contributors)[ \t]*\n[ \t]*[\d.,']+[km]?[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _normalize_for_hash(text: str) -> str:
+    """Text used for change detection: live counters replaced by a placeholder."""
+    return _COUNTER_RE.sub(lambda m: f"{m.group(1)}\n#", text)
+
+
+async def _same_after_normalizing(s3: S3Client, latest: RegulatoryDocument, doc: _FetchedDocument) -> bool:
+    """Hashes differ: does the stored version differ only in live counters?
+
+    Needed because versions stored before 2026-12-02 were hashed without normalization.
+    Only HTML pages carry such counters; PDFs are left to the hash.
+    """
+    if doc.extension != "html" or not latest.s3_key.endswith(".html"):
+        return False
+    try:
+        prev_html = (await s3.download(latest.s3_key)).decode("utf-8", errors="replace")
+    except Exception:
+        return False  # cannot compare: treat as changed, as before
+    prev_text = _extract_html_text(prev_html)[:_MAX_TEXT_LENGTH]
+    return _normalize_for_hash(prev_text) == _normalize_for_hash(doc.text_content)
+
 
 def _extract_html_text(html: str) -> str:
     soup = BeautifulSoup(html, "lxml")
