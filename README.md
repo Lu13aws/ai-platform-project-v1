@@ -631,39 +631,34 @@ The Regulatory Radar runs automatically on the **1st of every month at 07:00 UTC
 | FINMA Risk Monitor 20XX | PDF | **Manual** — annual PDF downloaded manually |
 
 Auto sources: `active=True` in `regulatory_sources` table — collected every month.
-Manual sources: `active=False` — excluded from auto-collector, ingested via script (see below).
+Manual sources: `active=False` — excluded from the collector, checked by hand (EUR-Lex blocks automated access; FINMA publishes each annual PDF under a new URL).
 
-### How to Update a Manual Source (EU AI Act / GDPR / FINMA Annual PDF)
+### Checking the Manual Sources (EU AI Act / GDPR / FINMA annual PDF)
 
-When a new version is published (e.g. EU AI Act amendment, new FINMA Risk Monitor):
+The monthly Regulatory Radar e-mail lists every manual source with its last check and marks it `[DUE]` after 90 days. A check takes about ten minutes:
 
-**Step 1 — Download the new PDF manually:**
-- EU AI Act: `https://eur-lex.europa.eu/legal-content/DE/TXT/?uri=celex:32024R1689`
+**1. Look at the official pages:**
+- EU AI Act: `https://eur-lex.europa.eu/legal-content/DE/TXT/?uri=celex:32024R1689` (amendments are separate regulations, e.g. the AI Omnibus `2026/1744`)
 - GDPR: `https://eur-lex.europa.eu/legal-content/DE/TXT/?uri=celex:32016R0679`
 - FINMA Risk Monitor: `https://www.finma.ch/dokumentation/finma-publikationen/berichte/risikomonitor/`
 
-**Step 2 — Ingest the new PDF into the Regulatory Radar pipeline:**
-```bash
-uv run python scripts/ingest_regulatory_pdf.py "C:/path/to/EU-AI-Act-2027.pdf" "EU AI Act" "AI"
-uv run python scripts/ingest_regulatory_pdf.py "C:/path/to/GDPR-updated.pdf" "GDPR" "Privacy"
-uv run python scripts/ingest_regulatory_pdf.py "C:/path/to/FINMA_Risikomonitor_2027.pdf" "FINMA Risk Monitor 2027" "Compliance"
+**2a. Nothing new** — record the check (sets `last_checked_at`, shown as "Last Checked" in the report). Dry run first, then with `"dry_run": false`:
+```json
+{"action": "manual_check"}
+{"action": "manual_check", "sources": ["GDPR"], "dry_run": false}
 ```
 
-The script:
-- Extracts text with pdfplumber (handles complex regulatory PDF fonts correctly)
-- Computes SHA-256 hash — skips if identical to stored version
-- Uploads to S3 under `regulatory/raw/YYYY/MM/<slug>/<hash>.pdf`
-- Creates a `RegulatoryDocument` record with `is_latest=True`
-
-**Step 3 — Trigger the pipeline immediately (optional):**
+**2b. New document or version** — download the PDF by hand (keep it under `data/raw/regulatory/`, which git ignores), upload it to the inbox and ingest it. An amending regulation or a new annual report becomes its own source (e.g. "EU AI Act Omnibus (2026/1744)", "FINMA Risk Monitor 2027"); a new consolidated text of an existing source keeps the source name.
 ```bash
-uv run python -m apps.regulatory_pipeline.lambda_handler
+aws s3 cp data/raw/regulatory/eu-ai-act/2026-1744_AI-Omnibus_DE.pdf s3://<S3_BUCKET_NAME>/regulatory/manual-inbox/2026-1744_AI-Omnibus_DE.pdf
 ```
-Or wait — the Lambda will pick it up automatically on the 1st of next month.
+```json
+{"action": "manual_ingest", "s3_key": "regulatory/manual-inbox/2026-1744_AI-Omnibus_DE.pdf",
+ "source_name": "EU AI Act Omnibus (2026/1744)", "domain": "AI"}
+```
+then the same with `"dry_run": false`. The action extracts the text with pdfplumber, skips the file if its hash equals the stored version, stores it under `regulatory/raw/YYYY/MM/<slug>/<hash>.pdf` and marks it `is_latest`. All actions are direct invokes of `ai-platform-regulatory-pipeline` (the database is in a private VPC); `scripts/ingest_regulatory_pdf.py` does the same against a local database.
 
-**Step 4 — Also update the Private Knowledge Hub (for Q&A):**
-- Open `localhost:8001` → Ingest Folder → paste the path to the new PDF
-- The system detects the hash change and re-embeds with the updated content
+**3. Rating** — the next pipeline run (1st of the month, or a direct invoke with an empty payload) rates it. A new manual source is rated by the LLM from the start of the document plus the start of its operative part (Article 1); only first captures of automatically collected sources are recorded as a Low baseline.
 
 ### S3 Structure
 
