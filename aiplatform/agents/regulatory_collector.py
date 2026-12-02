@@ -210,7 +210,7 @@ async def _same_after_normalizing(s3: S3Client, latest: RegulatoryDocument, doc:
 
 def _extract_html_text(html: str) -> str:
     soup = BeautifulSoup(html, "lxml")
-    for tag in soup(["script", "style", "nav", "footer", "header", "noscript"]):
+    for tag in soup(["script", "style", "nav", "footer", "header", "noscript", "title"]):
         tag.decompose()
     text = soup.get_text(separator="\n")
     text = re.sub(r"\n{3,}", "\n\n", text)

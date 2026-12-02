@@ -119,8 +119,8 @@ def sync_app_secret(sm, iam) -> None:
 def deploy_lambda(lmb, role_arn: str, env_vars: dict[str, str], vpc: dict | None) -> str:
     config: dict = {
         "Environment": {"Variables": env_vars},
-        "Timeout": 300,
-        "MemorySize": 512,
+        "Timeout": 900,
+        "MemorySize": 1536,  # pdfplumber on a 40-page EUR-Lex PDF exceeded 512 MB
         "ImageConfig": {"Command": HANDLER_CMD},
     }
     if vpc:
@@ -226,7 +226,7 @@ def main() -> None:
   Function  : {FUNCTION_NAME}
   Handler   : {HANDLER_CMD[0]}
   Schedule  : {EVENTBRIDGE_SCHEDULE} (1st of month, 07:00 UTC)
-  Timeout   : 300s
+  Timeout   : 900s
   Memory    : 512 MB
 {vpc_note}
 

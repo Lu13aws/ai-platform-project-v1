@@ -27,6 +27,7 @@ from io import BytesIO
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aiplatform.agents.regulatory_collector import _normalize_for_hash
 from aiplatform.llm import get_llm_provider
 from aiplatform.llm.base import Message
 from aiplatform.settings import settings
@@ -132,6 +133,7 @@ class AnalyzerResult:
     documents_analyzed: int = 0
     changes_recorded: int = 0
     initial_captures: int = 0
+    skipped_noise: int = 0
     llm_calls: int = 0
     errors: list[str] = field(default_factory=list)
 
@@ -140,6 +142,7 @@ class AnalyzerResult:
             f"analyzed={self.documents_analyzed} "
             f"changes={self.changes_recorded} "
             f"initial={self.initial_captures} "
+            f"skipped_noise={self.skipped_noise} "
             f"llm_calls={self.llm_calls} "
             f"errors={len(self.errors)}"
         )
@@ -190,6 +193,15 @@ class RegulatoryAnalyzerAgent:
                     result.initial_captures += 1
                 else:
                     prev_text = await self._load_text(s3, previous)
+                    if _normalize_for_hash(prev_text) == _normalize_for_hash(new_text):
+                        # Only noise (live counters, a moved page title): not a new version.
+                        # Restore the previous one as latest; no LLM call, no change record.
+                        doc.is_latest = False
+                        previous.is_latest = True
+                        await session.flush()
+                        result.skipped_noise += 1
+                        print(f"  [skip] {source.name}: no substantive change, previous version restored")
+                        continue
                     diff_text = _compute_diff(prev_text, new_text)
                     llm_data = await self._analyze_change(provider, source, diff_text)
                     result.changes_recorded += 1
@@ -310,7 +322,7 @@ def _compute_diff(old_text: str, new_text: str) -> str:
 def _extract_html_text(html: str) -> str:
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "lxml")
-    for tag in soup(["script", "style", "nav", "footer", "header", "noscript"]):
+    for tag in soup(["script", "style", "nav", "footer", "header", "noscript", "title"]):
         tag.decompose()
     text = soup.get_text(separator="\n")
     return re.sub(r"\n{3,}", "\n\n", text).strip()

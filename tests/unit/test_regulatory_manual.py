@@ -183,7 +183,7 @@ def test_new_source_dry_run_uploads_and_stores_nothing(pdf_text):
     session._scalar_results = [None]  # source lookup
     s3 = SimpleNamespace(upload=AsyncMock())
     result = _ingest(session, s3=s3)
-    assert result.status == "new_source"
+    assert result.outcome == "new_source"
     assert result.s3_key.startswith("regulatory/raw/") and "/eu-ai-act-omnibus-2026-1744/" in result.s3_key
     s3.upload.assert_not_called()
     assert session.added == []
@@ -209,7 +209,7 @@ def test_same_text_again_is_unchanged_and_only_marks_checked(pdf_text):
     session._scalar_results = [existing, latest]
     s3 = SimpleNamespace(upload=AsyncMock())
     result = _ingest(session, dry_run=False, s3=s3)
-    assert result.status == "unchanged"
+    assert result.outcome == "unchanged"
     s3.upload.assert_not_called()
     assert existing.last_checked_at is not None
 
@@ -220,7 +220,7 @@ def test_new_version_replaces_the_latest(pdf_text):
     session = _ManualSession([existing])
     session._scalar_results = [existing, latest]
     result = _ingest(session, name="GDPR", dry_run=False, s3=SimpleNamespace(upload=AsyncMock()))
-    assert result.status == "new_version"
+    assert result.outcome == "new_version"
     assert len(session.executed) == 1  # is_latest=False on the old version
     assert session.added[0].is_latest is True
 
@@ -291,3 +291,49 @@ def test_manual_ingest_only_reads_pdfs_from_the_inbox(reg_handler, monkeypatch, 
 def test_manual_ingest_requires_all_fields(reg_handler):
     result = reg_handler.handler({"action": "manual_ingest", "s3_key": "regulatory/manual-inbox/x.pdf"}, None)
     assert result["status"] == "error" and "source_name" in result["error"]
+
+
+# --- noise: moved page title, analyzer guard ---------------------------------------------------
+
+
+def test_page_title_is_not_part_of_the_compared_text():
+    # OWASP: the <title> line moved between top and bottom of the extracted text (Oct and Dec 2026)
+    head = "<html><head><title>OWASP Top 10 | OWASP Foundation</title></head>"
+    a = regulatory_collector._extract_html_text(f"{head}<body>OWASP Top 10\nA01</body></html>")
+    b = regulatory_collector._extract_html_text(f"<html><body>OWASP Top 10\nA01</body>{head}</html>")
+    assert a == b
+    assert "OWASP Foundation" not in a
+
+
+class _NoiseSession(_AnalyzerSession):
+    def __init__(self, doc, source, previous):
+        super().__init__(doc, source)
+        self.previous = previous
+
+    async def scalar(self, _stmt):
+        return self.previous
+
+
+def test_analyzer_restores_the_previous_version_when_only_noise_changed(monkeypatch):
+    doc = SimpleNamespace(id="new", source_id="s1", s3_key="new.html", is_latest=True)
+    previous = SimpleNamespace(id="old", source_id="s1", s3_key="old.html", is_latest=False)
+    source = SimpleNamespace(name="OWASP Top 10", domain="Cybersecurity", active=True)
+    agent = regulatory_analyzer.RegulatoryAnalyzerAgent()
+    monkeypatch.setattr(regulatory_analyzer, "get_llm_provider", lambda: object())
+    monkeypatch.setattr(regulatory_analyzer, "S3Client", lambda: object())
+    texts = {"new.html": _OWASP_DEC, "old.html": _OWASP_NOV}
+    monkeypatch.setattr(agent, "_load_text", AsyncMock(side_effect=lambda s3, d: texts[d.s3_key]))
+    change = AsyncMock()
+    monkeypatch.setattr(agent, "_analyze_change", change)
+    session = _NoiseSession(doc, source, previous)
+
+    result = asyncio.run(agent.run(session))
+
+    change.assert_not_called()
+    assert (doc.is_latest, previous.is_latest) == (False, True)
+    assert result.skipped_noise == 1 and result.llm_calls == 0 and session.added == []
+
+
+def test_ingest_result_does_not_overwrite_the_handler_status():
+    result = regulatory_manual.IngestResult(True, "X", "new_source", 1, "h").as_dict()
+    assert "status" not in result and result["outcome"] == "new_source"

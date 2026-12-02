@@ -70,7 +70,7 @@ async def mark_checked(session: AsyncSession, names: list[str] | None = None, dr
 class IngestResult:
     dry_run: bool
     source_name: str
-    status: str            # new_source | new_version | unchanged
+    outcome: str           # new_source | new_version | unchanged
     text_chars: int
     content_hash: str
     s3_key: str | None = None
@@ -111,9 +111,9 @@ async def ingest_pdf(
 
     now = datetime.now(UTC)
     s3_key = f"regulatory/raw/{now.year}/{now.month:02d}/{slug}/{content_hash[:12]}.pdf"
-    status = "new_source" if source is None else "new_version"
+    outcome = "new_source" if source is None else "new_version"
     if dry_run:
-        return IngestResult(dry_run, source_name, status, len(text), content_hash, s3_key)
+        return IngestResult(dry_run, source_name, outcome, len(text), content_hash, s3_key)
 
     await (s3 or S3Client()).upload(s3_key, raw, "application/pdf")
     if source is None:
@@ -127,4 +127,4 @@ async def ingest_pdf(
     session.add(RegulatoryDocument(source_id=source.id, content_hash=content_hash, s3_key=s3_key,
                                    text_length=len(text), is_latest=True, fetched_at=now))
     source.last_checked_at = now
-    return IngestResult(dry_run, source_name, status, len(text), content_hash, s3_key)
+    return IngestResult(dry_run, source_name, outcome, len(text), content_hash, s3_key)

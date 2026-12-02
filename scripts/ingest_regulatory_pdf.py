@@ -28,7 +28,7 @@ async def main(pdf_path: Path, source_name: str, domain: str, execute: bool) -> 
     async with get_async_session() as session:
         result = await ingest_pdf(session, pdf_path.read_bytes(), source_name, domain, dry_run=not execute)
     print(result.as_dict())
-    if result.status != "unchanged" and execute:
+    if result.outcome != "unchanged" and execute:
         print("Next: run the pipeline so the analyzer rates it: uv run python -m apps.regulatory_pipeline.lambda_handler")
 
 
