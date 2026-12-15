@@ -8,7 +8,6 @@ import {
   FileText,
   Bot,
   Cpu,
-  Lock,
   Linkedin,
   LogOut,
 } from 'lucide-react'
@@ -24,7 +23,8 @@ const NAV_PUBLIC = [
 
 const NAV_ADMIN = [
   { href: '/linkedin',  label: 'LinkedIn',  icon: Linkedin        },
-  { href: '/corp',      label: 'Corp Chat', icon: Lock            },
+  // Corp Chat (/corp) is hidden: its database is deleted between demos (scripts/corp_db_up.py
+  // restores it in ~6 min). The page still works by URL for admins once the database is up.
 ]
 
 interface SidebarProps {
