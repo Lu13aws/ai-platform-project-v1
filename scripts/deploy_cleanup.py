@@ -15,11 +15,10 @@ import contextlib
 import json
 import sys
 import time
-from pathlib import Path
 from urllib.parse import urlparse
 
 import boto3
-from _aws import account_id
+from _aws import account_id, infra_path
 from _secrets import ensure_secret_merged, grant_secret_read
 
 ACCOUNT_ID = account_id()
@@ -42,7 +41,7 @@ _BASIC_POLICY = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRol
 
 
 def load_vpc_config() -> dict | None:
-    path = Path("infra/vpc_config.json")
+    path = infra_path("vpc_config.json")
     if not path.exists():
         print("  [info] infra/vpc_config.json not found — deploying without VPC config")
         return None
