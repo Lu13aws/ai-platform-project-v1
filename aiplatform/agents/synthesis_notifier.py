@@ -5,8 +5,8 @@ Same topic as the other pipelines (SNS_TOPIC_ARN, set by the deploy script). The
 owner's cue to review the draft: what passed, what was withheld and why, where the files are.
 A failed verifier (for example a missing Anthropic key) is called out, because then nothing can pass.
 
-Not covered: a run killed by the Lambda timeout or out of memory never reaches the handler's
-error path, so it sends no mail; that needs a CloudWatch alarm on the function's Errors metric.
+A run killed by the Lambda timeout or out of memory never reaches the handler's error path; the
+CloudWatch alarm ai-platform-synthesis-pipeline-errors (scripts/deploy_synthesis_pipeline.py) mails then.
 
 Skips quietly without SNS_TOPIC_ARN (local runs). Never raises: a mail problem must not fail the run.
 """
