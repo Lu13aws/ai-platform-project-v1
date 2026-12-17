@@ -5,6 +5,10 @@ writes radar_signals, and upserts radar_entries.
 LLM call per article: extracts technology name, vendor, radar category
 (Adopt/Trial/Assess/Hold), a signal summary, and a confidence score.
 
+Names are normalized before anything is stored (aiplatform/agents/radar_normalize.py): a signal
+joins the existing entry for the same technology even if the LLM spelled it differently, the vendor
+gets one canonical spelling, and generic names ("Artificial Intelligence", "IPO") count as irrelevant.
+
 Cost control: MAX_LLM_CALLS_PER_RUN setting hard-stops the agent.
 """
 
@@ -16,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aiplatform.agents.radar_normalize import UNKNOWN_VENDOR, canonical_vendor, entry_key, is_generic
 from aiplatform.llm import get_llm_provider
 from aiplatform.llm.base import Message
 from aiplatform.settings import settings
@@ -66,8 +71,14 @@ Respond with this exact JSON structure:
   "is_relevant": true
 }}
 
+technology_name must name one specific product, service, model, framework or open-source project
+(e.g. "Amazon S3 Vectors", "Claude Opus 5.5", "Apache Iceberg V3"), not a field or trend
+("AI agents", "Generative AI", "AI in finance").
+vendor is the company or project that makes it; use "Unknown" if the article does not say.
+
 Set is_relevant to false if the article is not about a specific technology
-(e.g. purely a job posting, generic company news, or marketing with no technical signal).
+(e.g. purely a job posting, generic company news, funding, an IPO or stock sale,
+a policy or research programme, or marketing with no technical signal).
 sentiment reflects the article's tone toward the technology.
 confidence_score must be between 0.0 and 1.0."""
 
@@ -107,6 +118,12 @@ class AnalyzerAgent:
 
         print(f"  [info] {len(unprocessed)} unprocessed articles")
 
+        # One lookup per run: every spelling of an existing technology finds its entry.
+        self._entries = {
+            entry_key(e.technology_name, e.vendor): e
+            for e in (await session.scalars(select(RadarEntry))).all()
+        }
+
         for article in unprocessed:
             if result.llm_calls >= settings.max_llm_calls_per_run:
                 print(f"  [stop] LLM call limit reached ({settings.max_llm_calls_per_run})")
@@ -116,12 +133,13 @@ class AnalyzerAgent:
                 parsed = await self._classify(provider, article)
                 result.llm_calls += 1
 
-                if not parsed.get("is_relevant", True):
+                tech_name, vendor = self._resolve_names(parsed)
+                if not parsed.get("is_relevant", True) or is_generic(tech_name, vendor):
                     result.articles_irrelevant += 1
                 else:
-                    await self._save_signal(session, article, parsed)
+                    await self._save_signal(session, article, parsed, tech_name, vendor)
                     result.signals_created += 1
-                    upserted = await self._upsert_entry(session, parsed)
+                    upserted = await self._upsert_entry(session, parsed, tech_name, vendor)
                     if upserted:
                         result.entries_upserted += 1
 
@@ -164,8 +182,17 @@ class AnalyzerAgent:
     # Persist
     # ------------------------------------------------------------------
 
+    def _resolve_names(self, data: dict) -> tuple[str, str]:
+        """(technology_name, vendor) to store: the existing entry's names if one matches."""
+        tech_name = str(data.get("technology_name") or "Unknown").strip()[:256]
+        vendor = canonical_vendor(str(data.get("vendor") or UNKNOWN_VENDOR))[:128]
+        existing = getattr(self, "_entries", {}).get(entry_key(tech_name, vendor))
+        if existing is not None:
+            return existing.technology_name, existing.vendor
+        return tech_name, vendor
+
     async def _save_signal(
-        self, session: AsyncSession, article: RawArticle, data: dict
+        self, session: AsyncSession, article: RawArticle, data: dict, tech_name: str, vendor: str
     ) -> None:
         category = _validated_category(data.get("category", "Assess"))
         confidence = float(data.get("confidence_score", 0.5))
@@ -178,8 +205,8 @@ class AnalyzerAgent:
         session.add(RadarSignal(
             source_id=article.source_id,
             article_id=article.id,
-            technology_name=str(data.get("technology_name", "Unknown"))[:256],
-            vendor=str(data.get("vendor", "Unknown"))[:128],
+            technology_name=tech_name,
+            vendor=vendor,
             category=category,
             sentiment=sentiment,
             signal_text=str(data.get("signal_text", ""))[:2000],
@@ -187,9 +214,7 @@ class AnalyzerAgent:
             signal_date=article.fetched_at,
         ))
 
-    async def _upsert_entry(self, session: AsyncSession, data: dict) -> bool:
-        tech_name = str(data.get("technology_name", "Unknown"))[:256]
-        vendor = str(data.get("vendor", "Unknown"))[:128]
+    async def _upsert_entry(self, session: AsyncSession, data: dict, tech_name: str, vendor: str) -> bool:
         new_category = _validated_category(data.get("category", "Assess"))
         signal_text = str(data.get("signal_text", ""))
 
@@ -223,7 +248,7 @@ class AnalyzerAgent:
             existing.last_updated_at = datetime.now(UTC)
             return False  # updated, not newly inserted
         else:
-            session.add(RadarEntry(
+            entry = RadarEntry(
                 technology_name=tech_name,
                 vendor=vendor,
                 category=new_category,
@@ -231,7 +256,10 @@ class AnalyzerAgent:
                 trend="stable",
                 signal_count=1,
                 last_updated_at=datetime.now(UTC),
-            ))
+            )
+            session.add(entry)
+            if hasattr(self, "_entries"):
+                self._entries[entry_key(tech_name, vendor)] = entry  # a later article this run finds it
             return True  # newly inserted
 
 
