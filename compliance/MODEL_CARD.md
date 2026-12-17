@@ -52,6 +52,17 @@ The platform uses AI models from two providers depending on the component.
 | Use | LinkedIn post drafts from platform signals |
 | Human review | All drafts require manual approval before publication |
 
+### LLM — Synthesis (Phase 7, internal drafts only)
+
+| Property | Value |
+|---|---|
+| Generator | OpenAI `gpt-4o-mini` (the configured `LLM_PROVIDER`) |
+| Verifier | Anthropic `claude-sonnet-5-5`, always the other provider than the generator |
+| Use | Generator proposes cross-domain insights from the monthly digest; the verifier checks each against its cited records |
+| Input | Monthly digest records referenced by short IDs; no full documents |
+| Limit | At most 5 LLM calls per run (2 used), one run per month |
+| Human review | Drafts stay private under `synthesis/drafts/`; nothing is published without owner review |
+
 ---
 
 ## 2. Intended Use

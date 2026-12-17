@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     # ── Anthropic ─────────────────────────────────────────────────────────────
 
     anthropic_api_key: SecretStr = Field(default=SecretStr(""))
-    anthropic_chat_model: str = "claude-haiku-4-5-20251001"
+    anthropic_chat_model: str = "claude-sonnet-5-5"
 
     # ── AWS ───────────────────────────────────────────────────────────────────
 
