@@ -29,6 +29,7 @@ from deploy_radar_pipeline import (
     REGION,
     build_vpc_config,
     ensure_role,
+    load_sns_config,
     load_vpc_config,
 )
 
@@ -47,6 +48,7 @@ def build_env_vars() -> dict[str, str]:
         "OPENAI_EMBEDDING_MODEL": settings.openai_embedding_model,
         "OPENAI_EMBEDDING_DIMENSIONS": str(settings.openai_embedding_dimensions),
         "S3_BUCKET_NAME": settings.s3_bucket_name,
+        "SNS_TOPIC_ARN": load_sns_config(),  # run mail; the shared role may already publish to it
     }
 
 
