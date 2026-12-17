@@ -14,6 +14,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# infra/*.json hold account-specific IDs written by setup scripts. Resolved from this file, not from
+# the current folder: run from scripts/, a relative "infra/..." was not found and a Lambda was
+# deployed without its VPC config (2026-12-17), so it could not reach the database.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+INFRA_DIR = REPO_ROOT / "infra"
+
+
+def infra_path(name: str) -> Path:
+    """Absolute path of infra/<name>, whatever folder the script was started from."""
+    return INFRA_DIR / name
+
 
 @lru_cache(maxsize=1)
 def account_id() -> str:
@@ -33,7 +44,7 @@ def require_env(name: str) -> str:
 
 @lru_cache(maxsize=1)
 def vpc_config() -> dict:
-    path = Path("infra/vpc_config.json")
+    path = infra_path("vpc_config.json")
     if not path.exists():
         raise SystemExit("infra/vpc_config.json not found - run scripts/setup_vpc.py first.")
     return json.loads(path.read_text())
