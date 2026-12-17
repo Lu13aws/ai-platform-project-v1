@@ -127,8 +127,28 @@ Conclusion: with the current sources a two-domain SynthesisAgent would mostly re
 announcements. It becomes meaningful once the technology radar has sources that do not come from the
 vendors themselves, and once its categories are stable enough that a move means something.
 
+## 7b. Decisions and first results (2026-12-17)
+
+Re-check after four weekly runs with the new radar sources: 7 sources, 713 radar signals, 559 entries;
+Google, OpenAI and Microsoft now appear in both radars (5 companies instead of 2). No category moved
+since the fix: 471 of 559 entries hold a single signal, so the radar mostly records one-off news.
+
+| Topic | Decision |
+|---|---|
+| Pattern (question 1) | Option A: same company, same month, both radars, same product or technology (or one depends on the other). A shared family name ("Claude", "Gemini") is not enough |
+| Data first | Radar names normalized (`aiplatform/agents/radar_normalize.py`): one vendor spelling, spelling variants join one entry, generic names ("Artificial Intelligence", "IPO") are not entries. Existing entries are cleaned up with the radar action `normalize_entries` |
+| Step 2 | Monthly signal digest without LLM (`synthesis_digest.py`), internal: `synthesis/digest/` |
+| Step 3 | SynthesisAgent (`synthesis_agent.py`) writes drafts only (`synthesis/drafts/`); nothing public until the go/no-go below |
+| Same news twice | Rules reject a connection when both radars cite the same source domain, when the records share no distinctive topic word, or when the generator itself flags one announcement |
+| Go/no-go (Feb 2027) | Publish `/intelligence` only if at least 2 insights per month pass the rules, the verifier and the owner, and are more than one announcement counted twice. Otherwise keep the digest and invest in radar sources |
+
+Local preview on the report JSONs (`scripts/synthesis_preview.py`, verifier stand-in gpt-4o because no
+Anthropic key was configured): November 2026 one insight passed of five proposed (Gemini 4 Hydrogen);
+December 2026 none of six. The rules stopped unrelated pairs (a model launch next to a funding report),
+a reference the generator invented, and pairs linked only by a product family name.
+
 ## 8. Open questions
 
-1. What exactly counts as a pattern: same vendor in two domains within one month, or also topic-level links (for example a pricing move plus a new AI Act obligation)?
+1. (Decided 2026-12-17, option A, see 7b.) What exactly counts as a pattern: same vendor in two domains within one month, or also topic-level links (for example a pricing move plus a new AI Act obligation)?
 2. Should synthesis outputs be visible on the public platform, or only to logged-in users?
 3. Does the backfill of radar history from S3 cover enough weeks? Radar reports are kept 24 months, so every weekly run since Phase 2 should be recoverable; the `backfill_history` dry run reports the first and last date.
