@@ -20,6 +20,9 @@ Direct invoke {"action": "backfill_history"} rebuilds radar_entry_history from t
 JSONs on S3 (dry run unless "dry_run": false).
 Direct invoke {"action": "sync_sources"} adds missing sources from aiplatform/agents/radar_sources.py
 (dry run unless "dry_run": false).
+Direct invoke {"action": "normalize_entries"} merges spelling variants of the same technology,
+gives vendors one spelling and removes generic entries (aiplatform/agents/radar_normalize.py;
+dry run unless "dry_run": false). Run it between two weekly runs, not during one.
 """
 
 import asyncio
@@ -27,7 +30,7 @@ import json
 import traceback
 from datetime import UTC, datetime
 
-from aiplatform.agents import radar_history, radar_sources
+from aiplatform.agents import radar_history, radar_normalize, radar_sources
 from aiplatform.agents.analyzer import AnalyzerAgent
 from aiplatform.agents.change_detector import ChangeDetectionAgent, ChangeReport
 from aiplatform.agents.collector import CollectorAgent
@@ -74,6 +77,14 @@ async def _sync_sources(dry_run: bool) -> dict:
     try:
         async with get_async_session() as session:
             return await radar_sources.sync_sources(session, dry_run=dry_run)
+    finally:
+        await engine.dispose()
+
+
+async def _normalize_entries(dry_run: bool) -> dict:
+    try:
+        async with get_async_session() as session:
+            return await radar_normalize.apply_normalization(session, dry_run=dry_run)
     finally:
         await engine.dispose()
 
@@ -136,6 +147,9 @@ def handler(event, context):
     if event.get("action") == "backfill_history":
         # anything but an explicit false stays a dry run
         result = asyncio.run(_backfill_history(dry_run=event.get("dry_run") is not False))
+        return {"status": "ok", **result}
+    if event.get("action") == "normalize_entries":
+        result = asyncio.run(_normalize_entries(dry_run=event.get("dry_run") is not False))
         return {"status": "ok", **result}
     if event.get("action") == "sync_sources":
         result = asyncio.run(_sync_sources(dry_run=event.get("dry_run") is not False))

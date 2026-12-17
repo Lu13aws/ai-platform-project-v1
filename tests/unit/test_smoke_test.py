@@ -17,6 +17,7 @@ HANDLERS = [
     ("apps.radar_pipeline.lambda_handler", "radar-pipeline"),
     ("apps.rag_demo.lambda_handler", "rag-demo"),
     ("apps.regulatory_pipeline.lambda_handler", "regulatory-pipeline"),
+    ("apps.synthesis_pipeline.lambda_handler", "synthesis-pipeline"),
     ("apps.token_price_pipeline.lambda_handler", "token-price-pipeline"),
 ]
 
