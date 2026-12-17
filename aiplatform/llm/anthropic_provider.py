@@ -10,6 +10,10 @@ from aiplatform.llm.base import (
     Message,
 )
 
+# Sampling parameters are never sent: Claude Sonnet 5.5 and Haiku 5.5 reject a non-default
+# temperature with a 400, and from API version 2026-10-21 every model does. The temperature
+# arguments stay in the signatures so callers can keep using the shared LLMProvider interface.
+
 # Anthropic does not offer an embedding API — embeddings must use OpenAI or another provider.
 # Calling embed() on this provider raises NotImplementedError.
 _NO_EMBEDDING_MSG = (
@@ -60,7 +64,6 @@ class AnthropicProvider(LLMProvider):
         kwargs: dict = {
             "model": self._chat_model,
             "messages": anthropic_messages,
-            "temperature": temperature if temperature is not None else self._temperature,
             "max_tokens": max_tokens if max_tokens is not None else self._max_tokens,
         }
         if system_prompt:
@@ -71,8 +74,8 @@ class AnthropicProvider(LLMProvider):
 
         response = await self._client.messages.create(**kwargs)
         usage = response.usage
-        content_block = response.content[0]
-        text = content_block.text if hasattr(content_block, "text") else ""
+        # Thinking models may put a thinking block first; a refusal may return no text at all.
+        text = "".join(block.text for block in response.content if block.type == "text")
 
         return LLMResponse(
             content=text,
@@ -99,7 +102,6 @@ class AnthropicProvider(LLMProvider):
         kwargs: dict = {
             "model": self._chat_model,
             "messages": anthropic_messages,
-            "temperature": temperature if temperature is not None else self._temperature,
             "max_tokens": max_tokens if max_tokens is not None else self._max_tokens,
         }
         if system_prompt:
