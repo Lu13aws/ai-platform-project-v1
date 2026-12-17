@@ -20,7 +20,12 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aiplatform.agents.radar_normalize import UNKNOWN_VENDOR, canonical_vendor, entry_key, is_generic
+from aiplatform.agents.radar_normalize import (
+    UNKNOWN_VENDOR,
+    canonical_vendor,
+    entry_key,
+    is_generic,
+)
 from aiplatform.llm import get_llm_provider
 from aiplatform.llm.base import Message
 from aiplatform.settings import settings
