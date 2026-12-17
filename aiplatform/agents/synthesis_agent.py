@@ -167,7 +167,7 @@ class SynthesisAgent:
         response = await provider.complete(
             messages=[Message(role="user", content=prompt)],
             system_prompt=system,
-            max_tokens=3000,
+            max_tokens=16000,  # room for the verifier's thinking; billed only as used
             temperature=0.0,
         )
         self.tokens += response.input_tokens + response.output_tokens
