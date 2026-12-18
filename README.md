@@ -83,7 +83,8 @@ ai-platform-project-v1/
 │   ├── VISION.md           # One-page vision, goals and scope
 │   ├── adr/                # Architecture Decision Records (why the platform is built this way)
 │   ├── phase7/             # Phase 7: CONCEPT.md (plan, decisions), REPORT_SCHEMA.md (output contract)
-│   └── *.jpg               # Architecture diagrams per phase
+│   ├── architecture-current.png # Current architecture (December 2026)
+│   └── *.jpg               # Architecture diagrams per phase (history)
 ├── research/
 │   └── phase6/             # Compliance mapping (NIST AI RMF, GDPR/DSG, AWS WAF)
 ├── tests/
@@ -104,34 +105,52 @@ ai-platform-project-v1/
 
 ## Final Architecture
 
-### Diagramms Phase 1 - Public RAG Demo
+### Current architecture (December 2026)
+
+![Current architecture, December 2026](docs/architecture-current.png)
+
+Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764693802091345&cot=14
+
+- One AWS account, region eu-central-1; only the ACM certificate for CloudFront lives in us-east-1
+- All nine Lambda functions run in the private subnets of `ai-platform-vpc` with one security group; outbound traffic (LLM APIs, sources, LinkedIn) leaves through a NAT gateway
+- Both databases (`ai-platform-db-v2`, and `ai-platform-db-corp` when it is restored for a demo) have no public endpoint
+- The frontend is a static export on S3 behind CloudFront; login through the Cognito pool `ai-platform-public`, admin rights through the group `corp-admins`
+- All functions share one container image in ECR, each pinned to its own digest
+
+### History per phase
+
+The diagrams below were drawn when each phase was completed and show the state at that time. Where they differ from the current diagram above, the current one applies (for example, the Phase 6 diagram still shows the database with a public endpoint).
+
+#### Phase 1 - Public RAG Demo
 
 ![Phase 1 - Public RAG demo](docs/phase1-public-rag.jpg)
 
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764675722816283&cot=14 · https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764675724444499&cot=14
 
-### Diagramms Phase 2 - Technology Radar
+#### Phase 2 - Technology Radar
 
 ![Phase 2 - deployment architecture](docs/phase2-deployment-architecture.jpg)
 
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764676069211957&cot=14
 
-### Diagramms Phase 3 - Private Knowledge Hub
+#### Phase 3 - Private Knowledge Hub
 
 ![Phase 3 - private knowledge hub](docs/phase3-knowledge-hub.jpg)
 
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764675971998867&cot=14
 
-### Diagramms Phase 6 - Corporate LLM AI Knowledge Platform
+#### Phase 6 - Corporate LLM AI Knowledge Platform
 
 ![Phase 6 - corporate LLM prototype](docs/phase6-llm-prototype.jpg)
 
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764676201009164&cot=14
 
+### Request path
+
 ```
 Client (bridging-data.com / CLI)
 → AWS API Gateway
-→ FastAPI (AWS Lambda or ECS)
+→ FastAPI (AWS Lambda, container image)
 → Amazon RDS PostgreSQL + pgvector
 → Amazon S3 (raw documents)
 → Amazon CloudWatch (logs + monitoring)
@@ -152,7 +171,7 @@ Client (bridging-data.com / CLI)
 | LLM (chat) | OpenAI gpt-4o-mini / Anthropic Claude (swappable) |
 | Chunking | langchain-text-splitters RecursiveCharacterTextSplitter |
 | Document loaders | pdfplumber (PDF), python-docx, beautifulsoup4, lxml, openpyxl — 18 formats: PDF, DOCX, TXT, MD, HTML, CSV, JSON, XLSX, PY, TS, JS, SQL, YAML, TOML, SH, TF |
-| Infrastructure | AWS Lambda or ECS, RDS, API Gateway, CloudFront |
+| Infrastructure | AWS Lambda (container images), RDS, API Gateway, CloudFront, EventBridge, SNS |
 | CI/CD | GitHub Actions |
 | Local dev | Docker Compose (pgvector/pgvector:pg16) |
 
@@ -233,7 +252,7 @@ The `docker/postgres/init.sql` script enables the `vector` and `uuid-ossp` exten
   - CORS: `https://bridging-data.com`, `https://platform.bridging-data.com`
 
 - **Corporate API (Phase 6):** `https://<CORP_API_ID>.execute-api.eu-central-1.amazonaws.com`
-  - All routes require `Authorization: Bearer <Cognito JWT>` (ai-platform-corp user pool)
+  - All routes require `Authorization: Bearer <Cognito JWT>` (user pool `ai-platform-public`, group `corp-admins` for data endpoints)
   - Health: `GET /api/v1/corp/health`
   - Auth check: `GET /api/v1/corp/health/auth`
   - Query (RAG): `POST /api/v1/corp/query`
