@@ -318,6 +318,8 @@ uv run python scripts/deploy_lambda.py            # updates RAG demo env vars / 
 
 Run the `scripts/deploy_*.py` scripts from the repository root. Several of them copy API keys from `.env` into the Secrets Manager secret, so a key must be the same in `.env` and in the secret, or a deploy overwrites it.
 
+**ECR lifecycle rule** (`scripts/setup_ecr_lifecycle.py`; written 2026-12-18, applied after the next pipeline runs): keeps the 5 newest `lambda-*` images, deletes untagged images after 7 days and other images after 30 days. It does not know which image a function runs on. After a deploy that leaves a function on an older image, check with `uv run python scripts/setup_ecr_lifecycle.py --dry-run`: it lists what the rule would delete and fails if a function's image is on the list. Rollback depth is the 4 images before the newest.
+
 ---
 
 ## Environment Setup
@@ -855,7 +857,6 @@ The synthesis pipeline keeps its own alarm (see above). 7 alarms in total, insid
 ### Observability
 - Structured JSON logging with correlation IDs
 - Alerting on LLM error rates and cost thresholds (failure alarms exist for all scheduled pipelines, see Pipeline Alarms; nothing yet on error rates or LLM cost)
-- ECR lifecycle rule for old images (none yet; every deploy adds about 430 MB; images still pinned by a Lambda must be kept)
 
 ---
 
