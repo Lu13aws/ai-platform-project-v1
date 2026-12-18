@@ -25,10 +25,9 @@ Output saved to infra/vpc_config.json (gitignored).
 
 import json
 import urllib.request
-from pathlib import Path
 
 import boto3
-from _aws import account_id
+from _aws import account_id, infra_path
 from botocore.exceptions import ClientError
 
 REGION = "eu-central-1"
@@ -326,7 +325,7 @@ def update_rds_sg(ec2, nat_eip: str, developer_ip: str) -> str:
 # ---------------------------------------------------------------------------
 
 def save_config(config: dict) -> None:
-    path = Path("infra/vpc_config.json")
+    path = infra_path("vpc_config.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(config, indent=2))
     print(f"\n  Config saved → {path}")

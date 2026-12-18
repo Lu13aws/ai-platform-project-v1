@@ -725,7 +725,7 @@ Compliance documentation layer — all in `/compliance`:
 Infrastructure delivered (separate from public shared stack):
 * `ai-platform-db-corp` — separate RDS instance, encrypted, private VPC
 * `corp_db.py` — isolated SQLAlchemy engine (`CORP_DATABASE_URL`)
-* `ai-platform-corp-users` — dedicated Cognito User Pool (corporate users only)
+* Cognito: shared pool `ai-platform-public`, corp access only for the group `corp-admins` (the dedicated pool `ai-platform-corp-users` was merged into it on 2026-06-22 and deleted on 2026-12-18)
 * `ai-platform-corp-api` Lambda — separate IAM role (`ai-platform-corp-lambda-role`)
 * API Gateway JWT Authorizer (`cognito-jwt`) — Cognito token validation at infra level
 * `AuditLog` model — per-user action logging (user_id, email, action, resource, IP)

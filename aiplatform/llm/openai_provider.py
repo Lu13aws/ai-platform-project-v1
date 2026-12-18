@@ -56,6 +56,7 @@ class OpenAIProvider(LLMProvider):
             messages=oai_messages,  # type: ignore[arg-type]
             temperature=temperature if temperature is not None else self._temperature,
             max_tokens=max_tokens if max_tokens is not None else self._max_tokens,
+            store=False,  # newer OpenAI accounts store chat completions by default
         )
         usage = response.usage
         assert usage is not None
@@ -85,6 +86,7 @@ class OpenAIProvider(LLMProvider):
             messages=oai_messages,  # type: ignore[arg-type]
             temperature=temperature if temperature is not None else self._temperature,
             max_tokens=max_tokens if max_tokens is not None else self._max_tokens,
+            store=False,  # newer OpenAI accounts store chat completions by default
             stream=True,
         )
         async for chunk in stream:

@@ -130,7 +130,7 @@
 | **Retention** | Documents: until deleted on request (GDPR Art. 17); audit logs: target 12 months, deleted manually (no automated expiry) |
 | **Storage** | AWS RDS PostgreSQL `ai-platform-db-corp` (isolated instance, encrypted) |
 | **Encryption** | At rest (AES-256); in transit (TLS); database credentials in Secrets Manager |
-| **Access control** | Cognito authentication (`ai-platform-corp-users`); `corp-admins` group RBAC |
+| **Access control** | Cognito authentication (shared pool `ai-platform-public`, admin-created accounts only); data endpoints require the `corp-admins` group |
 | **Deletion** | `DELETE /corp/documents/{id}` implements GDPR Art. 17 with cascade and audit trail |
 
 ---

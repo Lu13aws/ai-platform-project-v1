@@ -11,7 +11,7 @@ Retention: 24 months (managed via S3 lifecycle rule).
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
@@ -47,6 +47,8 @@ class RegulatoryReportResult:
     json_s3_uri: str = ""
     html_s3_uri: str = ""
     error: str = ""
+    # (name, last_checked_at) of manual sources, for the reminder in the notification
+    manual_sources: list[tuple[str, datetime | None]] = field(default_factory=list)
 
     def __str__(self) -> str:
         if self.error:
@@ -74,6 +76,7 @@ class RegulatoryReporterAgent:
             )
         ).all()
         result.source_count = len(sources)
+        result.manual_sources = [(s.name, s.last_checked_at) for s in sources if not s.active]
 
         # Load unlinked changes (no report_id yet) — these are from this run
         unlinked_changes = (

@@ -19,10 +19,9 @@ What this creates:
 import json
 import sys
 import time
-from pathlib import Path
 
 import boto3
-from _aws import account_id
+from _aws import account_id, infra_path
 from _secrets import ensure_secret_merged, grant_secret_read
 from aiplatform.settings import settings
 
@@ -51,7 +50,7 @@ _BASIC_POLICY = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRol
 
 
 def load_sns_config() -> str:
-    path = Path("infra/sns_config.json")
+    path = infra_path("sns_config.json")
     if not path.exists():
         print("  [info] infra/sns_config.json not found — notifications disabled")
         return ""
@@ -62,7 +61,7 @@ def load_sns_config() -> str:
 
 
 def load_vpc_config() -> dict | None:
-    path = Path("infra/vpc_config.json")
+    path = infra_path("vpc_config.json")
     if not path.exists():
         print("  [info] infra/vpc_config.json not found — deploying without VPC config")
         return None
@@ -162,7 +161,7 @@ def sync_app_secret(sm, iam) -> None:
 def deploy_lambda(lmb, role_arn: str, env_vars: dict[str, str], vpc: dict | None) -> str:
     config: dict = {
         "Environment": {"Variables": env_vars},
-        "Timeout": 300,    # 5 minutes — allows ~100 LLM calls
+        "Timeout": 900,    # 15 minutes — ~3 s per LLM call sequentially, 100 calls need ~330 s
         "MemorySize": 512,
         "ImageConfig": {"Command": HANDLER_CMD},
     }
@@ -273,7 +272,7 @@ def main() -> None:
   Function  : {FUNCTION_NAME}
   Handler   : {HANDLER_CMD[0]}
   Schedule  : {EVENTBRIDGE_SCHEDULE} (Monday 06:00 UTC)
-  Timeout   : 300s
+  Timeout   : 900s
   Memory    : 512 MB
 {vpc_note}
 

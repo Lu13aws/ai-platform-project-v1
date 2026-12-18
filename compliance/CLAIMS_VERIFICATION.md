@@ -120,6 +120,17 @@ logging, MFA off, no privacy notice, no secret rotation, long-lived CI key).
 
 ---
 
+## Addendum 2026-12-18 — Cognito pool
+
+| # | Claim | Actual state (2026-12-18) | Verdict |
+|---|---|---|---|
+| 1 (re-check) | Corp users authenticate against the separate pool `ai-platform-corp-users` | Wrong since 2026-06-22: the Corp API JWT authorizer validates tokens of the shared pool `ai-platform-public` (app client `platform-ui`); corp access is separated by the `corp-admins` group. The old pool still existed with 1 user but no route used it, so the 2026-09-26 check (#1, "exists") was true but did not test the claim that mattered. Pool deleted 2026-12-18; `SECURITY_CONTROLS.md`, `ROPA.md`, ADR 0007 corrected | ✏️ |
+
+Consequence for the control: data isolation (own database, own IAM role, own secret) is unchanged. Identity
+isolation now rests on group membership in a pool with self-registration closed, not on a separate pool.
+
+---
+
 ## Still open (not documentation problems)
 
 Listed in `SECURITY_CONTROLS.md`, section 8: no CloudTrail trail, no alarms, no access logging, MFA off on the
