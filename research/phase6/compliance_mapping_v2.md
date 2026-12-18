@@ -29,7 +29,7 @@ which are acceptable for a portfolio demo context.
 |---|---|---|
 | `ai-platform-db-corp` (RDS) | Separate RDS instance, encrypted at rest, in `ai-platform-vpc` | Physical data isolation |
 | `corp_db.py` | Separate SQLAlchemy engine reading `CORP_DATABASE_URL` | No shared DB session with public stack |
-| `ai-platform-corp-users` (Cognito) | Separate user pool for corporate users only | Identity isolation |
+| `ai-platform-corp-users` (Cognito) | Separate user pool for corporate users only (merged into `ai-platform-public` + group `corp-admins` on 2026-06-22, deleted 2026-12-18; see ADR 0007 amendment) | Identity isolation |
 | API Gateway JWT Authorizer | `cognito-jwt` validates all requests before Lambda | Auth enforcement at infra level |
 | `AuditLog` model | Per-user, per-action logging with IP, email, resource, detail | GDPR Art. 30, NIST MANAGE |
 | `require_admin` dependency | `corp-admins` Cognito group gate on all endpoints | RBAC |
@@ -111,7 +111,7 @@ which are acceptable for a portfolio demo context.
 | Encryption at rest | ✅ Done | `ai-platform-db-corp`: `Encrypted=True` (confirmed via AWS CLI) |
 | Encryption in transit | ✅ Done | HTTPS via API Gateway; SSL for RDS connection |
 | Access control | ✅ Done | Cognito `corp-admins` group; `require_admin` on all data endpoints |
-| Authentication | ✅ Done | Separate Cognito pool `ai-platform-corp-users`; JWT authorizer at API Gateway |
+| Authentication | ✅ Done | Cognito JWT authorizer at API Gateway; since 2026-06-22 the shared pool `ai-platform-public` with group `corp-admins` (separate pool deleted 2026-12-18) |
 | Audit logging per user action | ✅ Done | `AuditLog` table: `user_id`, `email`, `action`, `resource`, `detail`, `ip_address`, `created_at` |
 | Data breach notification process | ❌ Missing | No documented 72h notification process |
 
@@ -180,7 +180,7 @@ Phase 6 Stack (isolated):
   RDS ai-platform-db-corp (ai-platform-vpc, private subnets, separate instance)
   └── app_name: corp — documents/chunks/embeddings + audit_logs table
   Lambda: ai-platform-corp-api (separate IAM role, separate env vars)
-  Cognito: ai-platform-corp-users (corporate users only)
+  Cognito: ai-platform-public, group corp-admins (separate pool until 2026-06-22)
   API Gateway: JWT authorizer (cognito-jwt) on all routes
 ```
 

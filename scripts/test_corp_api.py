@@ -13,7 +13,7 @@ import httpx
 from _aws import require_env
 
 CORP_API = require_env("CORP_API_BASE") + "/api/v1/corp"
-COGNITO_CLIENT_ID = require_env("CORP_COGNITO_CLIENT_ID")
+COGNITO_CLIENT_ID = require_env("PLATFORM_COGNITO_CLIENT_ID")  # shared pool ai-platform-public
 REGION = "eu-central-1"
 
 

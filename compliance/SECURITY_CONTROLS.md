@@ -1,7 +1,7 @@
 # Security Controls — Evidence Map
 
 **Version:** 1.1  
-**Date:** June 2026 (technical statements re-checked against the AWS account on 2026-09-26, see `CLAIMS_VERIFICATION.md`)  
+**Date:** June 2026 (technical statements re-checked against the AWS account on 2026-09-26, see `CLAIMS_VERIFICATION.md`; authentication row corrected 2026-12-18)  
 **Platform:** AI Knowledge & Intelligence Platform  
 **Frameworks:** NIST AI RMF, GDPR Art. 32, AWS Well-Architected Security Pillar
 
@@ -14,7 +14,7 @@ It serves as evidence for the controls stated in `research/phase6/compliance_map
 
 | Control | Implementation | Evidence Location | Framework |
 |---|---|---|---|
-| End-user authentication | Amazon Cognito User Pool `ai-platform-corp-users` | `scripts/setup_corp_cognito.py` | GDPR Art. 32, AWS WAF |
+| End-user authentication | Amazon Cognito User Pool `ai-platform-public` (admin-created accounts only), shared by the platform UI and the Corp API; corp data only for the group `corp-admins`. A separate corp pool existed until it was merged on 2026-06-22 (deleted 2026-12-18) | `scripts/setup_platform_cognito.py`, `scripts/deploy_corp_api.py` | GDPR Art. 32, AWS WAF |
 | JWT token validation | API Gateway Cognito JWT Authorizer (`cognito-jwt`) on every data route (`query`, `ingest`, `sources`, `audit`, `DELETE documents`). The catch-all `$default` route and `/corp/health` carry no authorizer; for protected handlers the application then fails closed (401) | AWS Console → API Gateway → Routes / Authorizers | GDPR Art. 32 |
 | Role-based access control | `require_admin` FastAPI dependency checks `corp-admins` Cognito group membership | `apps/corp_api/auth/cognito.py` | NIST GOVERN, GDPR Art. 32 |
 | Admin gate on public write routes | `POST /ingest`, `POST /kp/ingest-skill` and the LinkedIn management routes require the `corp-admins` group of the public pool, not just a valid token (since 2026-09-26; covered by unit tests) | `apps/rag_demo/api/routes.py`, `apps/knowledge_platform/api/routes.py` | NIST MANAGE, GDPR Art. 32 |
