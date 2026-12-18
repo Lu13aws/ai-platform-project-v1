@@ -471,7 +471,7 @@ Updated `pyproject.toml` (`packages`, `src`, `coverage.source`) and `Makefile` (
 - Content-hash dedup must check BOTH `source_uri` AND `content_hash` — pipelines that run with no new data generate identical report content under a new timestamped S3 key; without the content-hash check this hits the UNIQUE constraint and corrupts the pipeline session
 - Pipeline-integrated agents (like a report indexer) should always catch all exceptions and return an error string instead of raising — a non-critical phase should never fail the whole pipeline
 - A model test call must send the same parameters as the real call: a minimal probe of `claude-sonnet-5-5` succeeded, but the verifier failed with a 400 because the provider always sent `temperature`, which Sonnet 5.5 and Haiku 5.5 reject (every model from API version `2026-10-21`). Thinking models can also return a thinking block before the text, so read all text blocks, not `content[0]`
-- Lambda's `Errors` metric counts only unhandled errors, timeouts and out-of-memory; an error the handler catches returns normally. A pipeline that catches its own errors needs its own failure notification in addition to the CloudWatch alarm
+- Lambda's `Errors` metric counts only unhandled errors, timeouts and out-of-memory; an error the handler catches returns normally. A pipeline that catches its own errors needs its own failure notification, or a log metric filter on its failure line added to the alarm (`scripts/setup_pipeline_alarms.py`)
 - SNS e-mail subjects must be ASCII; transliterate umlauts before publishing
 - Scripts that read `infra/*.json` must resolve the path from the repository root, not the working directory — run from `scripts/`, a deploy created a Lambda without its VPC configuration
 
@@ -826,6 +826,20 @@ Needs `ANTHROPIC_API_KEY` in the Secrets Manager secret for the verifier. The sc
 
 The synthesis depends on clean radar entries. The analyzer maps vendor spellings to one name (e.g. "Amazon Web Services (AWS)" → AWS) and skips generic names. Entries created before that can be merged once through the radar Lambda: `{"action": "normalize_entries"}` (dry run, shows merges, renames and generic entries), then `{"action": "normalize_entries", "dry_run": false}`. Run it between two weekly runs. History rows are not changed.
 
+## Pipeline Alarms
+
+One CloudWatch alarm per scheduled pipeline (radar, token price, competitor, content creator, cleanup, regulatory), named `<function>-failed`, mail to the shared SNS topic. The handlers catch their own errors and print `[pipeline] FAILED: ...`, which Lambda's `Errors` metric does not count, so each alarm adds two sources:
+
+- a log metric filter on the FAILED line (metric `AIPlatform/Pipelines <function>-failed`)
+- Lambda `Errors` (timeout, out of memory, import errors)
+
+```bash
+uv run python scripts/setup_pipeline_alarms.py --dry-run
+uv run python scripts/setup_pipeline_alarms.py          # idempotent, no redeploy needed
+```
+
+The synthesis pipeline keeps its own alarm (see above). 7 alarms in total, inside CloudWatch's 10 free alarms.
+
 ---
 
 ## Future Improvements
@@ -840,7 +854,7 @@ The synthesis depends on clean radar entries. The analyzer maps vendor spellings
 
 ### Observability
 - Structured JSON logging with correlation IDs
-- Alerting on LLM error rates and cost thresholds (first CloudWatch alarm live for the synthesis Lambda since 2026-12-17; the other pipelines have none yet)
+- Alerting on LLM error rates and cost thresholds (failure alarms exist for all scheduled pipelines, see Pipeline Alarms; nothing yet on error rates or LLM cost)
 - ECR lifecycle rule for old images (none yet; every deploy adds about 430 MB; images still pinned by a Lambda must be kept)
 
 ---
