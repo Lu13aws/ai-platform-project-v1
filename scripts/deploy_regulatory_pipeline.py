@@ -21,10 +21,9 @@ What this reuses (already exists from Phase 2 deploy):
 
 import json
 import sys
-from pathlib import Path
 
 import boto3
-from _aws import account_id
+from _aws import account_id, infra_path
 from _secrets import ensure_secret_merged, grant_secret_read
 from aiplatform.settings import settings
 
@@ -50,7 +49,7 @@ _BASIC_POLICY = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRol
 
 
 def load_sns_config() -> str:
-    path = Path("infra/sns_config.json")
+    path = infra_path("sns_config.json")
     if not path.exists():
         print("  [info] infra/sns_config.json not found — notifications disabled")
         return ""
@@ -61,7 +60,7 @@ def load_sns_config() -> str:
 
 
 def load_vpc_config() -> dict | None:
-    path = Path("infra/vpc_config.json")
+    path = infra_path("vpc_config.json")
     if not path.exists():
         print("  [info] infra/vpc_config.json not found — deploying without VPC config")
         return None
@@ -119,8 +118,8 @@ def sync_app_secret(sm, iam) -> None:
 def deploy_lambda(lmb, role_arn: str, env_vars: dict[str, str], vpc: dict | None) -> str:
     config: dict = {
         "Environment": {"Variables": env_vars},
-        "Timeout": 300,
-        "MemorySize": 512,
+        "Timeout": 900,
+        "MemorySize": 1536,  # pdfplumber on a 40-page EUR-Lex PDF exceeded 512 MB
         "ImageConfig": {"Command": HANDLER_CMD},
     }
     if vpc:
@@ -226,7 +225,7 @@ def main() -> None:
   Function  : {FUNCTION_NAME}
   Handler   : {HANDLER_CMD[0]}
   Schedule  : {EVENTBRIDGE_SCHEDULE} (1st of month, 07:00 UTC)
-  Timeout   : 300s
+  Timeout   : 900s
   Memory    : 512 MB
 {vpc_note}
 

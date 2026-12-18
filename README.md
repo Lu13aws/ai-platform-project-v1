@@ -6,6 +6,8 @@
 >
 > **In 60 seconds:** scheduled Lambda agents collect public signals for three radars (technology, competitors, regulation), classify them with an LLM, store them in PostgreSQL + pgvector and answer questions with cited sources (single-pass RAG). A corporate prototype adds Cognito-based RBAC and an audit log. The public demo caps AI questions at 150 per day to keep costs bounded. Live: [platform.bridging-data.com](https://platform.bridging-data.com).
 
+Start here: [Vision and Scope](docs/VISION.md) · [Architecture decisions](docs/adr/README.md) · [Phase 7 concept](docs/phase7/CONCEPT.md)
+
 ## Project Description
 
 Modular AI knowledge platform built on AWS using PostgreSQL + pgvector, FastAPI, and OpenAI / Anthropic LLMs.
@@ -32,7 +34,12 @@ ai-platform-project-v1/
 │                           # ReporterAgent, NotifierAgent, CleanupAgent,
 │                           # ReportIndexerAgent (auto-indexes S3 reports into vector store),
 │                           # ContentCreatorAgent (LinkedIn draft generation + regenerate),
-│                           # LinkedInPublisherAgent (LinkedIn API + Secrets Manager)
+│                           # LinkedInPublisherAgent (LinkedIn API + Secrets Manager),
+│                           # TokenPriceReporterAgent (LLM token prices from LiteLLM history),
+│                           # radar_normalize (vendor + technology name normalization),
+│                           # synthesis_digest (monthly LLM-free digest, Phase 7),
+│                           # SynthesisAgent (cross-domain drafts, rules + verifier, Phase 7),
+│                           # synthesis_notifier (SNS mail per synthesis run)
 ├── apps/
 │   ├── rag_demo/           # Phase 1 — Public RAG Demo FastAPI application
 │   │   ├── api/            # Routes, schemas, radar API endpoints
@@ -42,7 +49,9 @@ ai-platform-project-v1/
 │   ├── competitor_pipeline/ # Phase 5 — Weekly Lambda handler (Mon 08:00 UTC)
 │   ├── regulatory_pipeline/ # Phase 4 — Monthly Lambda handler (1st of month, 07:00 UTC)
 │   ├── knowledge_platform/ # Phase 3+ — Knowledge Hub API (skills, ingest-skill, agents, chat)
-│   ├── content_creator/    # Content Creator Lambda — weekly draft generation (Thu 09:00 UTC)
+│   ├── token_price_pipeline/ # Token Price Radar — Weekly Lambda handler (Mon 07:00 UTC)
+│   ├── synthesis_pipeline/ # Phase 7 — Monthly Lambda handler (2nd of month, 09:00 UTC), drafts only
+│   ├── content_creator/    # Content Creator Lambda — weekly draft generation (Tue 08:30 UTC)
 │   │   └── lambda_handler.py  # Runs ContentCreatorAgent only; publishing via UI review flow
 │   ├── knowledge_platform_ui/ # Phase 5+ — Next.js SPA deployed on platform.bridging-data.com
 │   │   ├── src/app/        # Pages: dashboard, chat, reports, agents, skills, linkedin, corp, login
@@ -70,10 +79,14 @@ ai-platform-project-v1/
 │   └── AI_LIMITATIONS.md         # Client-facing disclaimer (hallucination, bias, human review)
 ├── migrations/             # Alembic migrations (shared schema, one history)
 │   └── versions/
-├── research/               # Architecture decisions, dataset notes, feasibility docs
-│   ├── architecture/
-│   ├── datasets/
-│   └── notes/
+├── docs/
+│   ├── VISION.md           # One-page vision, goals and scope
+│   ├── adr/                # Architecture Decision Records (why the platform is built this way)
+│   ├── phase7/             # Phase 7: CONCEPT.md (plan, decisions), REPORT_SCHEMA.md (output contract)
+│   ├── architecture-current.png # Current architecture (December 2026)
+│   └── *.jpg               # Architecture diagrams per phase (history)
+├── research/
+│   └── phase6/             # Compliance mapping (NIST AI RMF, GDPR/DSG, AWS WAF)
 ├── tests/
 │   ├── unit/               # No I/O — runs without Docker
 │   ├── integration/        # Requires Docker (make dev-up + make migrate)
@@ -92,34 +105,52 @@ ai-platform-project-v1/
 
 ## Final Architecture
 
-### Diagramms Phase 1 - Public RAG Demo
+### Current architecture (December 2026)
+
+![Current architecture, December 2026](docs/architecture-current.png)
+
+Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764693802091345&cot=14
+
+- One AWS account, region eu-central-1; only the ACM certificate for CloudFront lives in us-east-1
+- All nine Lambda functions run in the private subnets of `ai-platform-vpc` with one security group; outbound traffic (LLM APIs, sources, LinkedIn) leaves through a NAT gateway
+- Both databases (`ai-platform-db-v2`, and `ai-platform-db-corp` when it is restored for a demo) have no public endpoint
+- The frontend is a static export on S3 behind CloudFront; login through the Cognito pool `ai-platform-public`, admin rights through the group `corp-admins`
+- All functions share one container image in ECR, each pinned to its own digest
+
+### History per phase
+
+The diagrams below were drawn when each phase was completed and show the state at that time. Where they differ from the current diagram above, the current one applies (for example, the Phase 6 diagram still shows the database with a public endpoint).
+
+#### Phase 1 - Public RAG Demo
 
 ![Phase 1 - Public RAG demo](docs/phase1-public-rag.jpg)
 
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764675722816283&cot=14 · https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764675724444499&cot=14
 
-### Diagramms Phase 2 - Technology Radar
+#### Phase 2 - Technology Radar
 
 ![Phase 2 - deployment architecture](docs/phase2-deployment-architecture.jpg)
 
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764676069211957&cot=14
 
-### Diagramms Phase 3 - Private Knowledge Hub
+#### Phase 3 - Private Knowledge Hub
 
 ![Phase 3 - private knowledge hub](docs/phase3-knowledge-hub.jpg)
 
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764675971998867&cot=14
 
-### Diagramms Phase 6 - Corporate LLM AI Knowledge Platform
+#### Phase 6 - Corporate LLM AI Knowledge Platform
 
 ![Phase 6 - corporate LLM prototype](docs/phase6-llm-prototype.jpg)
 
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764676201009164&cot=14
 
+### Request path
+
 ```
 Client (bridging-data.com / CLI)
 → AWS API Gateway
-→ FastAPI (AWS Lambda or ECS)
+→ FastAPI (AWS Lambda, container image)
 → Amazon RDS PostgreSQL + pgvector
 → Amazon S3 (raw documents)
 → Amazon CloudWatch (logs + monitoring)
@@ -140,7 +171,7 @@ Client (bridging-data.com / CLI)
 | LLM (chat) | OpenAI gpt-4o-mini / Anthropic Claude (swappable) |
 | Chunking | langchain-text-splitters RecursiveCharacterTextSplitter |
 | Document loaders | pdfplumber (PDF), python-docx, beautifulsoup4, lxml, openpyxl — 18 formats: PDF, DOCX, TXT, MD, HTML, CSV, JSON, XLSX, PY, TS, JS, SQL, YAML, TOML, SH, TF |
-| Infrastructure | AWS Lambda or ECS, RDS, API Gateway, CloudFront |
+| Infrastructure | AWS Lambda (container images), RDS, API Gateway, CloudFront, EventBridge, SNS |
 | CI/CD | GitHub Actions |
 | Local dev | Docker Compose (pgvector/pgvector:pg16) |
 
@@ -221,7 +252,7 @@ The `docker/postgres/init.sql` script enables the `vector` and `uuid-ossp` exten
   - CORS: `https://bridging-data.com`, `https://platform.bridging-data.com`
 
 - **Corporate API (Phase 6):** `https://<CORP_API_ID>.execute-api.eu-central-1.amazonaws.com`
-  - All routes require `Authorization: Bearer <Cognito JWT>` (ai-platform-corp user pool)
+  - All routes require `Authorization: Bearer <Cognito JWT>` (user pool `ai-platform-public`, group `corp-admins` for data endpoints)
   - Health: `GET /api/v1/corp/health`
   - Auth check: `GET /api/v1/corp/health/auth`
   - Query (RAG): `POST /api/v1/corp/query`
@@ -237,23 +268,30 @@ The `docker/postgres/init.sql` script enables the `vector` and `uuid-ossp` exten
   - **Single Cognito pool** with `corp-admins` group for RBAC — LinkedIn Review + Corp Chat gated behind group membership (frontend guard + backend JWT check)
   - GitHub Actions auto-deploy on push to `main` (changes in `apps/knowledge_platform_ui/`)
 
-- Lambda (RAG demo + KP): `ai-platform-rag-demo`, 512 MB, 60s timeout, container image
-- Lambda (corp API): `ai-platform-corp-api`, 512 MB, 60s timeout, container image
-- Lambda (content creator): `ai-platform-content-creator`, 512 MB, 300s timeout, Tuesday 08:30 UTC
-- Lambda (radar pipeline): `ai-platform-radar-pipeline`, 512 MB, 300s timeout, Monday 06:00 UTC
-- Lambda (competitor pipeline): `ai-platform-competitor-pipeline`, 512 MB, 300s timeout, Monday 08:00 UTC
-- Lambda (regulatory pipeline): `ai-platform-regulatory-pipeline`, 512 MB, 300s timeout, 1st of month 07:00 UTC
-- Lambda (cleanup): `ai-platform-cleanup`, 256 MB, 120s timeout, 1st of month 03:00 UTC
+| Lambda | Memory | Timeout | Schedule (UTC) |
+|---|---|---|---|
+| `ai-platform-rag-demo` (RAG demo + Knowledge Platform API) | 512 MB | 60 s | on request |
+| `ai-platform-corp-api` | 512 MB | 30 s | on request |
+| `ai-platform-radar-pipeline` | 512 MB | 900 s | Monday 06:00 |
+| `ai-platform-token-price-pipeline` | 512 MB | 600 s | Monday 07:00 |
+| `ai-platform-competitor-pipeline` | 512 MB | 300 s | Monday 08:00 |
+| `ai-platform-content-creator` | 512 MB | 300 s | Tuesday 08:30 |
+| `ai-platform-cleanup` | 256 MB | 120 s | 1st of month 03:00 |
+| `ai-platform-regulatory-pipeline` | 1536 MB | 900 s | 1st of month 07:00 |
+| `ai-platform-synthesis-pipeline` (Phase 7) | 512 MB | 300 s | 2nd of month 09:00 |
+
 - ECR: `<AWS_ACCOUNT_ID>.dkr.ecr.eu-central-1.amazonaws.com/ai-platform-rag-demo:lambda`
 
-**Redeploy after code changes (all functions share the same image):**
+**Redeploy after code changes (all functions share the same image, but each is pinned to its own digest):**
+
+Update only the functions whose code changed, one at a time, and smoke-test each before the next: invoke it with `{"action": "smoke_test"}`, which proves a healthy cold start without running the pipeline. A function that did not change keeps its current digest; roll back by pointing it at its previous digest.
 
 > **Important:** Docker build cache on Windows can produce the same ECR layer digest even after code changes.
 > Use a timestamp tag to force ECR to accept new layers, then deploy with the pinned digest.
 
 ```bash
 # 1. Build without cache
-docker build --no-cache -f Dockerfile.lambda -t ai-platform-rag-demo:lambda .
+docker build --no-cache --provenance=false --platform linux/amd64 -f Dockerfile.lambda -t ai-platform-rag-demo:lambda .
 
 # 2. Verify new code is in the local image
 docker run --rm --entrypoint python ai-platform-rag-demo:lambda -c \
@@ -264,14 +302,12 @@ $ts = Get-Date -Format "yyyyMMddHHmm"
 docker tag ai-platform-rag-demo:lambda <AWS_ACCOUNT_ID>.dkr.ecr.eu-central-1.amazonaws.com/ai-platform-rag-demo:lambda-$ts
 docker push <AWS_ACCOUNT_ID>.dkr.ecr.eu-central-1.amazonaws.com/ai-platform-rag-demo:lambda-$ts
 
-# 4. Update all Lambda functions with the pinned digest
+# 4. Update only the affected function(s) with the pinned digest, one at a time
 $digest = (aws ecr describe-images --repository-name ai-platform-rag-demo --image-ids imageTag=lambda-$ts --query "imageDetails[0].imageDigest" --output text)
 $ecr = "<AWS_ACCOUNT_ID>.dkr.ecr.eu-central-1.amazonaws.com/ai-platform-rag-demo@$digest"
-aws lambda update-function-code --function-name ai-platform-rag-demo             --image-uri $ecr --region eu-central-1
-aws lambda update-function-code --function-name ai-platform-radar-pipeline        --image-uri $ecr --region eu-central-1
-aws lambda update-function-code --function-name ai-platform-competitor-pipeline   --image-uri $ecr --region eu-central-1
-aws lambda update-function-code --function-name ai-platform-regulatory-pipeline   --image-uri $ecr --region eu-central-1
-aws lambda update-function-code --function-name ai-platform-cleanup               --image-uri $ecr --region eu-central-1
+aws lambda update-function-code --function-name <FUNCTION_NAME> --image-uri $ecr --region eu-central-1
+aws lambda wait function-updated-v2 --function-name <FUNCTION_NAME> --region eu-central-1
+aws lambda invoke --function-name <FUNCTION_NAME> --cli-binary-format raw-in-base64-out --payload '{"action":"smoke_test"}' --region eu-central-1 smoke.json
 
 # 5. Update the lambda tag to point to the new image
 docker tag ai-platform-rag-demo:lambda <AWS_ACCOUNT_ID>.dkr.ecr.eu-central-1.amazonaws.com/ai-platform-rag-demo:lambda
@@ -279,6 +315,8 @@ docker push <AWS_ACCOUNT_ID>.dkr.ecr.eu-central-1.amazonaws.com/ai-platform-rag-
 
 uv run python scripts/deploy_lambda.py            # updates RAG demo env vars / config
 ```
+
+Run the `scripts/deploy_*.py` scripts from the repository root. Several of them copy API keys from `.env` into the Secrets Manager secret, so a key must be the same in `.env` and in the secret, or a deploy overwrites it.
 
 ---
 
@@ -327,7 +365,7 @@ rag-demo query "What are the pillars of the AWS Well-Architected Framework?"
 **Run tests:**
 
 ```bash
-make test-unit          # 179 tests, no Docker required
+make test-unit          # 351 tests, no Docker required
 make test-integration   # requires make dev-up + make migrate
 ```
 
@@ -358,11 +396,17 @@ All sources are public documents. No personal or confidential data is used in Ph
 
 | Source | Type | URL |
 |---|---|---|
-| AWS | RSS + HTML | aws.amazon.com/blogs/aws/ |
-| Databricks | HTML | databricks.com/blog |
-| Anthropic | HTML | anthropic.com/news |
+| AWS | RSS (vendor) | aws.amazon.com/blogs/aws/ |
+| Databricks | RSS (vendor) | databricks.com/blog |
+| Anthropic | HTML (vendor) | anthropic.com/news |
+| The New Stack | RSS (independent) | thenewstack.io |
+| The Register AI/ML | Atom (independent) | theregister.com/software/ai_ml |
+| Simon Willison | Atom (independent) | simonwillison.net |
+| Ars Technica AI | RSS (independent) | arstechnica.com/ai |
 
-Sources are seeded via `scripts/seed_radar_sources.py`. New sources can be added to the `radar_sources` table.
+The source list lives in `aiplatform/agents/radar_sources.py`. Locally: `scripts/seed_radar_sources.py`; in production (private VPC): invoke the radar Lambda with `{"action": "sync_sources"}` (dry run), then `{"action": "sync_sources", "dry_run": false}`. Missing sources are added; existing ones are never changed.
+
+An existing entry's category follows its signals of the last 90 days (confidence-weighted, at most 10); it moves only if at least two signals support the new category. Before 2026-11-19 the newest article alone set the category, which made entries flip back and forth.
 
 ---
 
@@ -426,6 +470,10 @@ Updated `pyproject.toml` (`packages`, `src`, `coverage.source`) and `Makefile` (
 - When a pipeline has multiple phases sharing a DB session, an error in one phase (e.g. `UniqueViolationError`) rolls back the transaction and leaves the session in `PendingRollbackError` state — subsequent phases that try to use the same session will fail silently; fix: each phase and each agent opens its own `async with get_async_session()` context
 - Content-hash dedup must check BOTH `source_uri` AND `content_hash` — pipelines that run with no new data generate identical report content under a new timestamped S3 key; without the content-hash check this hits the UNIQUE constraint and corrupts the pipeline session
 - Pipeline-integrated agents (like a report indexer) should always catch all exceptions and return an error string instead of raising — a non-critical phase should never fail the whole pipeline
+- A model test call must send the same parameters as the real call: a minimal probe of `claude-sonnet-5-5` succeeded, but the verifier failed with a 400 because the provider always sent `temperature`, which Sonnet 5.5 and Haiku 5.5 reject (every model from API version `2026-10-21`). Thinking models can also return a thinking block before the text, so read all text blocks, not `content[0]`
+- Lambda's `Errors` metric counts only unhandled errors, timeouts and out-of-memory; an error the handler catches returns normally. A pipeline that catches its own errors needs its own failure notification in addition to the CloudWatch alarm
+- SNS e-mail subjects must be ASCII; transliterate umlauts before publishing
+- Scripts that read `infra/*.json` must resolve the path from the repository root, not the working directory — run from `scripts/`, a deploy created a Lambda without its VPC configuration
 
 ---
 
@@ -620,39 +668,34 @@ The Regulatory Radar runs automatically on the **1st of every month at 07:00 UTC
 | FINMA Risk Monitor 20XX | PDF | **Manual** — annual PDF downloaded manually |
 
 Auto sources: `active=True` in `regulatory_sources` table — collected every month.
-Manual sources: `active=False` — excluded from auto-collector, ingested via script (see below).
+Manual sources: `active=False` — excluded from the collector, checked by hand (EUR-Lex blocks automated access; FINMA publishes each annual PDF under a new URL).
 
-### How to Update a Manual Source (EU AI Act / GDPR / FINMA Annual PDF)
+### Checking the Manual Sources (EU AI Act / GDPR / FINMA annual PDF)
 
-When a new version is published (e.g. EU AI Act amendment, new FINMA Risk Monitor):
+The monthly Regulatory Radar e-mail lists every manual source with its last check and marks it `[DUE]` after 90 days. A check takes about ten minutes:
 
-**Step 1 — Download the new PDF manually:**
-- EU AI Act: `https://eur-lex.europa.eu/legal-content/DE/TXT/?uri=celex:32024R1689`
+**1. Look at the official pages:**
+- EU AI Act: `https://eur-lex.europa.eu/legal-content/DE/TXT/?uri=celex:32024R1689` (amendments are separate regulations, e.g. the AI Omnibus `2026/1744`)
 - GDPR: `https://eur-lex.europa.eu/legal-content/DE/TXT/?uri=celex:32016R0679`
 - FINMA Risk Monitor: `https://www.finma.ch/dokumentation/finma-publikationen/berichte/risikomonitor/`
 
-**Step 2 — Ingest the new PDF into the Regulatory Radar pipeline:**
-```bash
-uv run python scripts/ingest_regulatory_pdf.py "C:/path/to/EU-AI-Act-2027.pdf" "EU AI Act" "AI"
-uv run python scripts/ingest_regulatory_pdf.py "C:/path/to/GDPR-updated.pdf" "GDPR" "Privacy"
-uv run python scripts/ingest_regulatory_pdf.py "C:/path/to/FINMA_Risikomonitor_2027.pdf" "FINMA Risk Monitor 2027" "Compliance"
+**2a. Nothing new** — record the check (sets `last_checked_at`, shown as "Last Checked" in the report). Dry run first, then with `"dry_run": false`:
+```json
+{"action": "manual_check"}
+{"action": "manual_check", "sources": ["GDPR"], "dry_run": false}
 ```
 
-The script:
-- Extracts text with pdfplumber (handles complex regulatory PDF fonts correctly)
-- Computes SHA-256 hash — skips if identical to stored version
-- Uploads to S3 under `regulatory/raw/YYYY/MM/<slug>/<hash>.pdf`
-- Creates a `RegulatoryDocument` record with `is_latest=True`
-
-**Step 3 — Trigger the pipeline immediately (optional):**
+**2b. New document or version** — download the PDF by hand (keep it under `data/raw/regulatory/`, which git ignores), upload it to the inbox and ingest it. An amending regulation or a new annual report becomes its own source (e.g. "EU AI Act Omnibus (2026/1744)", "FINMA Risk Monitor 2027"); a new consolidated text of an existing source keeps the source name.
 ```bash
-uv run python -m apps.regulatory_pipeline.lambda_handler
+aws s3 cp data/raw/regulatory/eu-ai-act/2026-1744_AI-Omnibus_DE.pdf s3://<S3_BUCKET_NAME>/regulatory/manual-inbox/2026-1744_AI-Omnibus_DE.pdf
 ```
-Or wait — the Lambda will pick it up automatically on the 1st of next month.
+```json
+{"action": "manual_ingest", "s3_key": "regulatory/manual-inbox/2026-1744_AI-Omnibus_DE.pdf",
+ "source_name": "EU AI Act Omnibus (2026/1744)", "domain": "AI"}
+```
+then the same with `"dry_run": false`. The action extracts the text with pdfplumber, skips the file if its hash equals the stored version, stores it under `regulatory/raw/YYYY/MM/<slug>/<hash>.pdf` and marks it `is_latest`. All actions are direct invokes of `ai-platform-regulatory-pipeline` (the database is in a private VPC); `scripts/ingest_regulatory_pdf.py` does the same against a local database.
 
-**Step 4 — Also update the Private Knowledge Hub (for Q&A):**
-- Open `localhost:8001` → Ingest Folder → paste the path to the new PDF
-- The system detects the hash change and re-embeds with the updated content
+**3. Rating** — the next pipeline run (1st of the month, or a direct invoke with an empty payload) rates it. A new manual source is rated by the LLM from the start of the document plus the start of its operative part (Article 1); only first captures of automatically collected sources are recorded as a Low baseline.
 
 ### S3 Structure
 
@@ -688,7 +731,7 @@ Raw documents are kept permanently (version history). Reports are retained for 2
 
 | Function | Trigger | Timeout |
 |---|---|---|
-| `ai-platform-regulatory-pipeline` | EventBridge: 1st of month, 07:00 UTC | 300s |
+| `ai-platform-regulatory-pipeline` | EventBridge: 1st of month, 07:00 UTC | 900s |
 | `ai-platform-cleanup` | EventBridge: 1st of month, 03:00 UTC | 120s |
 
 Both use the same ECR image (`ai-platform-rag-demo:lambda`) with different `ImageConfig.Command`.
@@ -711,6 +754,80 @@ Then manually re-ingest the EU AI Act, GDPR, and FINMA PDFs using the steps abov
 
 ---
 
+## Synthesis (Phase 7) — Operations Guide
+
+Internal only. The synthesis writes drafts that the owner reviews; nothing is published until the go/no-go decision in February 2027 (see [docs/phase7/CONCEPT.md](docs/phase7/CONCEPT.md)).
+
+### How the Pipeline Works
+
+The synthesis runs on the **2nd of every month at 09:00 UTC** for the previous month:
+
+```
+1. Digest     — LLM-free: new radar entries, confirmed category moves, competitor signals per company
+                (generic names, "pricing page updated" and duplicates excluded) → S3 synthesis/digest/
+2. Generator  — one LLM call (LLM_PROVIDER, gpt-4o-mini) proposes at most a few insights; it sees
+                only short record IDs (R1, C1, ...) for companies present in both radars
+3. Rules      — deterministic: cited IDs exist, same company, both radars cited, within the month,
+                shared topic (product family names like "Claude" or "Gemini" are not enough),
+                no advice, not one announcement restated, not the same source in both radars
+4. Verifier   — one LLM call on the other provider (Anthropic, claude-sonnet-5-5) checks each
+                remaining insight against its cited records
+5. Draft      — passed and withheld insights with reasons → S3 synthesis/drafts/ (private)
+6. Mail       — SNS summary after every run; separate mail on failure
+```
+
+Limits: at most 5 LLM calls per run (2 used), timeout 300 s. A verifier failure withholds every insight and the mail says so.
+
+### Manually Triggering a Run
+
+| Payload | Effect |
+|---|---|
+| `{"action": "digest", "month": "2026-11"}` | digest only, no LLM call |
+| `{"action": "synthesize", "month": "2026-11"}` | digest + draft (default for the schedule) |
+| add `"upload": false` | nothing written to S3 (test run) |
+| add `"notify": false` | no mail |
+
+```bash
+aws lambda invoke --function-name ai-platform-synthesis-pipeline \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"action":"synthesize","month":"2026-11","upload":false}' \
+  --region eu-central-1 out.json
+```
+
+Local preview from the report JSONs on S3 (no database needed): `uv run python scripts/synthesis_preview.py --synthesize`.
+
+### S3 Structure
+
+```
+synthesis/
+├── digest/YYYY/MM/digest_YYYYMM.json|.html     ← monthly digest
+└── drafts/YYYY/MM/synthesis_YYYYMM.json        ← draft for owner review (schema: docs/phase7/REPORT_SCHEMA.md)
+```
+
+`synthesis/` is not public. No retention rule covers it yet (a few KB per month); add it to the cleanup Lambda before go-live.
+
+### Monitoring
+
+- SNS mail after every run: insights passed, withheld with reasons, S3 paths, LLM calls
+- SNS mail when the run fails inside the handler
+- CloudWatch alarm `ai-platform-synthesis-pipeline-errors` for unhandled errors, timeouts and out-of-memory (same SNS topic)
+
+### Deploy
+
+```bash
+uv run python scripts/deploy_synthesis_pipeline.py            # function, schedule, alarm
+uv run python scripts/deploy_synthesis_pipeline.py --no-schedule
+uv run python scripts/deploy_synthesis_pipeline.py --alarm-only
+```
+
+Needs `ANTHROPIC_API_KEY` in the Secrets Manager secret for the verifier. The script does not write secrets.
+
+### Radar Name Normalization
+
+The synthesis depends on clean radar entries. The analyzer maps vendor spellings to one name (e.g. "Amazon Web Services (AWS)" → AWS) and skips generic names. Entries created before that can be merged once through the radar Lambda: `{"action": "normalize_entries"}` (dry run, shows merges, renames and generic entries), then `{"action": "normalize_entries", "dry_run": false}`. Run it between two weekly runs. History rows are not changed.
+
+---
+
 ## Future Improvements
 
 ### Infrastructure
@@ -723,11 +840,37 @@ Then manually re-ingest the EU AI Act, GDPR, and FINMA PDFs using the steps abov
 
 ### Observability
 - Structured JSON logging with correlation IDs
-- Alerting on LLM error rates and cost thresholds
+- Alerting on LLM error rates and cost thresholds (first CloudWatch alarm live for the synthesis Lambda since 2026-12-17; the other pipelines have none yet)
+- ECR lifecycle rule for old images (none yet; every deploy adds about 430 MB; images still pinned by a Lambda must be kept)
 
 ---
 
 ## Project Progress
+
+### 20261217 — Phase 7 step 1–3: clean radar data, monthly digest, SynthesisAgent (internal)
+
+- **Radar name normalization** (`radar_normalize.py`): canonical vendor names, technology keys without vendor prefix, generic names skipped by the analyzer. One-off cleanup through the radar Lambda (`normalize_entries`): 559 → 444 entries (18 merges, 86 renames, 97 generic removed); history unchanged
+- **Monthly digest** (`synthesis_digest.py`): LLM-free; new entries, confirmed category moves (a move must hold one more run), competitor signals per company. November 2026: 30 new, 1 confirmed move, 285 competitor signals, 5 companies in both radars
+- **SynthesisAgent** (`synthesis_agent.py`): generator + deterministic rules + verifier on the other provider; drafts only, at most 5 LLM calls. New Lambda `ai-platform-synthesis-pipeline`, 2nd of month 09:00 UTC
+- **SNS mail** after every run and on failure; **CloudWatch alarm** for unhandled errors (first alarm in the account)
+- **Verifier on Claude Sonnet 5.5**; Anthropic provider no longer sends `temperature` and reads all text blocks
+- Deploy scripts resolve `infra/*.json` from the repository root
+- First results: November 0 of 5–6 drafts passed; most share no topic across the two radars. Go/no-go in February 2027
+- PRs #59–#64; unit tests 345 → 351
+
+### 20261119 — Radar quality: independent sources, stable categories
+
+- 4 independent sources added through `{"action": "sync_sources"}` (7 total): The New Stack, The Register AI/ML, Simon Willison, Ars Technica AI
+- Category = confidence-weighted vote over the last 90 days (at most 10 signals); a move needs at least two supporting signals. Before, the newest article alone set the category and entries flipped back and forth
+- Radar Lambda timeout 300 s → 900 s
+
+### 20261027 — Radar movement history for Phase 7
+
+- New table `radar_entry_history` (Alembic `a6c3e9f1b2d4`): one row per technology per pipeline run. `radar_entries` only knows this week and last week, so the monthly movement history Phase 7 needs was not stored before
+- Radar pipeline phase 3b writes the rows after change detection (non-critical: a failure is reported, the report still runs). The table is created on first use, so no manual migration is needed in the Lambda
+- One-off backfill from the report JSONs on S3, run through the radar pipeline Lambda:
+  `{"action": "backfill_history"}` (dry run, shows first/last date and row count), then `{"action": "backfill_history", "dry_run": false}`. Existing rows are never overwritten
+- Retention 24 months, enforced by the cleanup Lambda (same as radar reports)
 
 ### 20260630 — Compliance documentation layer + Skills Hub category fix
 

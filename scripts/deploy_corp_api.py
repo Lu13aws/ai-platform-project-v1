@@ -4,7 +4,8 @@ Phase 6 — Deploy Corporate API Lambda + API Gateway with Cognito JWT Authorize
 Creates:
   - Lambda: ai-platform-corp-api (same ECR image, different handler)
   - API Gateway HTTP API: ai-platform-corp-api
-  - Cognito JWT Authorizer on all /api/v1/corp/* routes (except /health)
+  - Cognito JWT Authorizer on all /api/v1/corp/* routes (except /health), against the
+    shared pool ai-platform-public; data endpoints additionally require the group corp-admins
   - IAM role: ai-platform-corp-lambda-role (separate from public role)
 
 Usage:
@@ -43,9 +44,10 @@ ECR_REPO = f"{ACCOUNT_ID}.dkr.ecr.{REGION}.amazonaws.com/ai-platform-rag-demo"
 VPC_SUBNET_IDS = [vpc_config()["subnets"]["private-1a"], vpc_config()["subnets"]["private-1b"]]
 LAMBDA_SG_ID = vpc_config()["security_groups"]["lambda"]
 
-# Cognito
-COGNITO_USER_POOL_ID = require_env("CORP_COGNITO_USER_POOL_ID")
-COGNITO_CLIENT_ID = require_env("CORP_COGNITO_CLIENT_ID")
+# Cognito: the shared pool ai-platform-public (app client platform-ui). The separate pool
+# ai-platform-corp-users was merged into it on 2026-06-22 and deleted on 2026-12-18.
+COGNITO_USER_POOL_ID = require_env("PLATFORM_COGNITO_USER_POOL_ID")
+COGNITO_CLIENT_ID = require_env("PLATFORM_COGNITO_CLIENT_ID")
 COGNITO_ISSUER = f"https://cognito-idp.{REGION}.amazonaws.com/{COGNITO_USER_POOL_ID}"
 
 _BASIC_POLICY = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"

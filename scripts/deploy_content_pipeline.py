@@ -26,10 +26,9 @@ Prerequisites:
 
 import json
 import sys
-from pathlib import Path
 
 import boto3
-from _aws import account_id
+from _aws import account_id, infra_path
 from _secrets import ensure_secret_merged, grant_secret_read
 from aiplatform.settings import settings
 
@@ -53,7 +52,7 @@ EVENTBRIDGE_SCHEDULE = "cron(30 8 ? * TUE *)"  # Tuesday 08:30 UTC
 
 
 def load_sns_config() -> str:
-    path = Path("infra/sns_config.json")
+    path = infra_path("sns_config.json")
     if not path.exists():
         print("  [info] infra/sns_config.json not found - notifications disabled")
         return ""
@@ -64,7 +63,7 @@ def load_sns_config() -> str:
 
 
 def load_vpc_config() -> dict | None:
-    path = Path("infra/vpc_config.json")
+    path = infra_path("vpc_config.json")
     if not path.exists():
         print("  [info] infra/vpc_config.json not found - deploying without VPC config")
         return None

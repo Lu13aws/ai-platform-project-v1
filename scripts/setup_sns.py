@@ -11,13 +11,13 @@ Re-running is safe — idempotent.
 
 import argparse
 import json
-from pathlib import Path
 
 import boto3
+from _aws import infra_path
 
 REGION = "eu-central-1"
 TOPIC_NAME = "ai-platform-radar-notifications"
-SNS_CONFIG_PATH = Path("infra/sns_config.json")
+SNS_CONFIG_PATH = infra_path("sns_config.json")
 
 
 def main() -> None:
