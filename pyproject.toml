@@ -29,7 +29,7 @@ dependencies = [
     # `uv lock --upgrade` shouldn't silently jump these past the currently
     # reviewed major.minor. python-docx and defusedxml aren't on that
     # untrusted-input path in the same way, so they stay >=.
-    "pypdf~=6.13.2",
+    "pypdf>=6.21.4,<7",
     "python-docx>=1.1.0",
     "beautifulsoup4~=4.15.0",
     "lxml~=6.1.1",
