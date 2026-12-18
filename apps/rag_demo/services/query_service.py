@@ -1,6 +1,12 @@
 """
-Query service: embed question → retrieve chunks → build prompt → LLM → answer.
+Query service: question → English search query → embed → retrieve chunks → build prompt → LLM → answer.
+
+The indexed documents are English. A question in another language (for example "Was ist NIST?")
+scores below the similarity threshold, so the question is first rewritten into an English search
+query. The answer is given in the language of the question.
 """
+
+import json
 
 from aiplatform.llm import Message, get_llm_provider
 from aiplatform.retrieval.embedder import Embedder
@@ -14,6 +20,47 @@ Cite your sources by referencing the [1], [2], etc. labels in your response.
 If the context does not contain sufficient information to answer the question confidently, \
 say so clearly — do not speculate or invent information.\
 """
+
+# Appended to every system prompt, also to custom ones passed in by other apps.
+_LANGUAGE_RULE = "\nAlways answer in the language of the question, even though the context is in English."
+
+_SEARCH_QUERY_PROMPT = """\
+You turn a user's question into a search query for English documents.
+Return JSON only, no other text: {"query": "<the question in English, same meaning, no added facts>", \
+"language": "<ISO 639-1 code of the question's language>"}\
+"""
+
+_NOT_FOUND = {
+    "de": "Dazu habe ich in den Dokumenten keine passenden Informationen gefunden. "
+          "Bitte formulieren Sie die Frage anders.",
+    "fr": "Je n'ai pas trouvé d'informations pertinentes dans les documents. "
+          "Veuillez reformuler votre question.",
+    "it": "Non ho trovato informazioni pertinenti nei documenti. "
+          "Provi a riformulare la domanda.",
+    "en": "I could not find relevant information to answer your question. "
+          "Please try rephrasing, or make sure the relevant documents have been ingested.",
+}
+
+
+async def _search_query(provider, question: str) -> tuple[str, str, int, int]:
+    """Return the English search query, the question's language code and the tokens used.
+
+    Falls back to the original question if the model call or its JSON fails, so retrieval
+    never breaks because of this step.
+    """
+    try:
+        response = await provider.complete(
+            [Message(role="user", content=question)],
+            system_prompt=_SEARCH_QUERY_PROMPT,
+            max_tokens=120,
+        )
+        text = response.content.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+        data = json.loads(text.strip())
+        query = str(data.get("query") or "").strip() or question
+        language = str(data.get("language") or "en").strip().lower()[:2]
+        return query, language, response.input_tokens, response.output_tokens
+    except Exception:  # noqa: BLE001 - any failure falls back to the original question
+        return question, "en", 0, 0
 
 
 class QueryService:
@@ -33,8 +80,9 @@ class QueryService:
         provider = get_llm_provider()
         embedder = Embedder(provider)
 
-        # 1. Embed the question
-        query_embedding = await embedder.embed_query(request.question)
+        # 1. Rewrite the question into an English search query, then embed it
+        search_query, language, rewrite_in, rewrite_out = await _search_query(provider, request.question)
+        query_embedding = await embedder.embed_query(search_query)
 
         # 2. Retrieve relevant chunks
         store = VectorStore(self._session)
@@ -45,17 +93,14 @@ class QueryService:
             similarity_threshold=self._similarity_threshold,
         )
 
-        # 3. Short-circuit if nothing was found — don't waste an LLM call
+        # 3. Short-circuit if nothing was found — don't waste a second LLM call
         if not results:
             return QueryResponse(
-                answer=(
-                    "I could not find relevant information to answer your question. "
-                    "Please try rephrasing, or make sure the relevant documents have been ingested."
-                ),
+                answer=_NOT_FOUND.get(language, _NOT_FOUND["en"]),
                 sources=[],
                 model=provider.default_chat_model,
-                input_tokens=0,
-                output_tokens=0,
+                input_tokens=rewrite_in,
+                output_tokens=rewrite_out,
             )
 
         # 4. Build numbered context blocks
@@ -65,14 +110,14 @@ class QueryService:
         ]
         context = "\n\n".join(context_blocks)
 
-        # 5. Call LLM
+        # 5. Call LLM with the original question, so it answers in that language
         messages = [
             Message(
                 role="user",
                 content=f"Context:\n{context}\n\nQuestion: {request.question}",
             ),
         ]
-        llm_response = await provider.complete(messages, system_prompt=self._system_prompt)
+        llm_response = await provider.complete(messages, system_prompt=self._system_prompt + _LANGUAGE_RULE)
 
         # 6. Build source references (truncate excerpt to keep response lean)
         sources = [
@@ -89,6 +134,6 @@ class QueryService:
             answer=llm_response.content,
             sources=sources,
             model=llm_response.model,
-            input_tokens=llm_response.input_tokens,
-            output_tokens=llm_response.output_tokens,
+            input_tokens=llm_response.input_tokens + rewrite_in,
+            output_tokens=llm_response.output_tokens + rewrite_out,
         )
