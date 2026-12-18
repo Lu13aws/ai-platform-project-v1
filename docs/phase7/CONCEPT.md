@@ -142,10 +142,32 @@ since the fix: 471 of 559 entries hold a single signal, so the radar mostly reco
 | Same news twice | Rules reject a connection when both radars cite the same source domain, when the records share no distinctive topic word, or when the generator itself flags one announcement |
 | Go/no-go (Feb 2027) | Publish `/intelligence` only if at least 2 insights per month pass the rules, the verifier and the owner, and are more than one announcement counted twice. Otherwise keep the digest and invest in radar sources |
 
-Local preview on the report JSONs (`scripts/synthesis_preview.py`, verifier stand-in gpt-4o because no
-Anthropic key was configured): November 2026 one insight passed of five proposed (Gemini 4 Hydrogen);
-December 2026 none of six. The rules stopped unrelated pairs (a model launch next to a funding report),
-a reference the generator invented, and pairs linked only by a product family name.
+Local preview on the report JSONs (`scripts/synthesis_preview.py`, run before an Anthropic key was
+configured, so gpt-4o stood in for the verifier): November 2026 one insight passed of five proposed
+(Gemini 4 Hydrogen); December 2026 none of six. The rules stopped unrelated pairs (a model launch next to
+a funding report), a reference the generator invented, and pairs linked only by a product family name.
+These numbers predate the production verifier (7c) and are not comparable with later runs.
+
+## 7c. Production setup (2026-12-17)
+
+| Topic | State |
+|---|---|
+| Lambda | `ai-platform-synthesis-pipeline`, 2nd of every month 09:00 UTC, for the previous month; drafts only (`synthesis/drafts/`) |
+| Generator | `LLM_PROVIDER` (OpenAI `gpt-4o-mini`), one call |
+| Verifier | Anthropic `claude-sonnet-5-5` (always the provider the generator does not use), one call; chosen over Haiku as the stricter checker, cost a few cents per month |
+| Limits | At most 5 LLM calls per run (2 used), timeout 300 s |
+| Failure handling | If the verifier is unavailable or fails, every insight is withheld and the run mail says so; nothing passes unchecked |
+| Monitoring | SNS mail after every run and on handler failure; CloudWatch alarm for unhandled errors, timeouts and out-of-memory |
+
+First Lambda test runs for November 2026 (no upload): the rules withheld all six drafts, so the
+verifier was not called; the generator phrases its drafts differently on each run, so how many reach the
+verifier varies. Checked directly, the Sonnet 5.5 verifier rejected an invented claim (price cut after a
+fine, in neither record) and a weak link (records sharing only the name "Gemini"), each with a correct
+reason. The first scheduled run is on 2027-01-02 for December 2026.
+
+Lesson from the setup: the Anthropic provider sent `temperature`, which Sonnet 5.5 rejects; the first
+production attempt therefore withheld everything. Fixed by not sending sampling parameters to Anthropic
+and reading all text blocks of the answer (a thinking block can come first).
 
 ## 8. Open questions
 

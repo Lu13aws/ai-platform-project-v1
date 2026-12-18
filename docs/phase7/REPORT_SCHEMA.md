@@ -83,7 +83,7 @@ A frozen copy of the cited record, so the citation stays readable after the sour
 | Field | Type | Meaning |
 |---|---|---|
 | `rules_passed` | bool | Deterministic checks: every `record_id` exists, belongs to the period and to `company`, and both domains are cited |
-| `verifier` | object | `provider`, `model`, `verdict` (`supported` or `not_supported`), `reason` (one sentence) |
+| `verifier` | object | `provider`, `model`, `verdict` (`supported`, `not_supported`, or `not_run` when no verifier was available), `reason` (one sentence; starts with "verifier failed:" when the call itself failed) |
 | `human_review` | string or null | `approved` while manual approval is on (first 2 to 3 months), otherwise null |
 
 An insight is published only if `rules_passed` is true and `verifier.verdict` is `supported`
