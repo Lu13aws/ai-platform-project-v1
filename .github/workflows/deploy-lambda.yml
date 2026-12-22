@@ -24,11 +24,15 @@ on:
           - ai-platform-synthesis-pipeline
           - ai-platform-cleanup
           - ai-platform-rag-demo
-      run_after_deploy:
-        description: Invoke the pipeline once after the smoke test (action "run")
-        required: false
-        type: boolean
-        default: false
+      mode:
+        description: "deploy = new image + smoke test; deploy_and_run = plus one pipeline run; run_only = invoke the current code once (no build)"
+        required: true
+        type: choice
+        default: deploy
+        options:
+          - deploy
+          - deploy_and_run
+          - run_only
 
 permissions:
   contents: read
@@ -51,11 +55,13 @@ jobs:
       - uses: actions/checkout@v6
 
       - uses: astral-sh/setup-uv@v7
+        if: inputs.mode != 'run_only'
         with:
           python-version: "3.12"
           enable-cache: true
 
       - name: Unit tests (deploy only what passes)
+        if: inputs.mode != 'run_only'
         run: |
           uv sync --locked
           uv run pytest tests/unit -q
@@ -68,10 +74,12 @@ jobs:
           mask-aws-account-id: true
 
       - name: ECR login
+        if: inputs.mode != 'run_only'
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Build and push image (timestamp tag)
+        if: inputs.mode != 'run_only'
         id: image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
@@ -87,6 +95,7 @@ jobs:
           echo "uri=$REGISTRY/$ECR_REPO@$DIGEST" >> "$GITHUB_OUTPUT"
 
       - name: Point function at new digest
+        if: inputs.mode != 'run_only'
         env:
           FUNCTION: ${{ inputs.function }}
           IMAGE_URI: ${{ steps.image.outputs.uri }}
@@ -98,6 +107,7 @@ jobs:
           aws lambda wait function-updated-v2 --function-name "$FUNCTION"
 
       - name: Smoke test
+        if: inputs.mode != 'run_only'
         env:
           FUNCTION: ${{ inputs.function }}
         run: |
@@ -108,6 +118,7 @@ jobs:
           python3 -c "import json,sys; r=json.load(open('smoke.json')); print('smoke:', r.get('status'), 'database:', 'ok' if r.get('database')=='ok' else 'FAILED'); sys.exit(0 if r.get('status')=='ok' else 1)"
 
       - name: Move the lambda tag to the new image
+        if: inputs.mode != 'run_only'
         # scripts/deploy_*.py deploy ':lambda'; keep it on the newest tested image so a later
         # script run does not roll the function back.
         env:
@@ -118,12 +129,12 @@ jobs:
           docker push "$REGISTRY/$ECR_REPO:lambda"
 
       - name: Run pipeline once
-        if: inputs.run_after_deploy
+        if: inputs.mode != 'deploy'
         env:
           FUNCTION: ${{ inputs.function }}
         run: |
           set -euo pipefail
           aws lambda invoke --function-name "$FUNCTION" --cli-read-timeout 960 \
             --cli-binary-format raw-in-base64-out --payload '{"action":"run"}' run.json > /dev/null
-          # Status only (public logs); details are in CloudWatch.
-          python3 -c "import json,sys; r=json.load(open('run.json')); print('run statusCode:', r.get('statusCode')); sys.exit(0 if r.get('statusCode')==200 else 1)"
+          # Summary only on success (public logs); errors may name internal hosts, see CloudWatch.
+          python3 -c "import json,sys; r=json.load(open('run.json')); ok=r.get('statusCode')==200; print('run statusCode:', r.get('statusCode')); ok and print(json.loads(r['body']).get('results')); sys.exit(0 if ok else 1)"
