@@ -21,6 +21,9 @@ Usage:
 
 Re-running is safe: existing resources are found by tag and reused.
 Output saved to infra/vpc_config.json (gitignored).
+
+Do not re-run after scripts/setup_nat_instance.py --delete-gateway: it would create a new NAT gateway
+(about 39 USD/month) that nothing uses.
 """
 
 import json
