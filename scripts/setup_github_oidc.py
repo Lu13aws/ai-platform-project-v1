@@ -8,6 +8,10 @@ temporary credentials of the role below. No access key is kept in GitHub or anyw
 Usage:
     uv run python scripts/setup_github_oidc.py --dry-run   # print what would be created
     uv run python scripts/setup_github_oidc.py             # create or update
+    ... --website-repo OWNER/REPO    # also create the role that deploys the portfolio website
+    ... --deactivate-ci-keys         # switch off the old CI access keys (nothing else)
+
+Needs only Python and boto3, so it also runs in AWS CloudShell with an admin login.
 
 Re-running is safe: existing provider and role are updated, not duplicated.
 
@@ -17,12 +21,23 @@ What this creates:
       trust  : only workflows of Lu13aws/ai-platform-project-v1 running on branch main
       rights : push to the ECR repo ai-platform-rag-demo, update code of and invoke the
                ai-platform-* pipeline functions (not ai-platform-corp-api), read their logs.
-               No IAM, no Secrets Manager, no S3, no function configuration changes.
+               No IAM, no Secrets Manager, no function configuration changes.
+               S3 only for the platform UI: write the bucket platform.bridging-data.com and
+               invalidate its CloudFront distribution.
+  - with --website-repo, IAM role : bridging-data-website-deploy
+      trust  : only workflows of that repository running on branch main
+      rights : write the website bucket, invalidate its CloudFront distribution
 
-Used by .github/workflows/deploy-lambda.yml (role ARN as repository variable AWS_DEPLOY_ROLE_ARN).
+--deactivate-ci-keys sets the access keys of the IAM user github-actions-portfolio to Inactive.
+Run it once both UI workflows have deployed with their role. Undo:
+    aws iam update-access-key --user-name github-actions-portfolio --access-key-id <ID> --status Active
+
+Used by .github/workflows/deploy-lambda.yml, deploy-platform-ui.yml and check-lambda-env.yml
+(role ARN as repository secret AWS_DEPLOY_ROLE_ARN).
 
 Undo:
     aws iam delete-role-policy --role-name ai-platform-github-deploy --policy-name deploy-lambda-code
+    aws iam delete-role-policy --role-name ai-platform-github-deploy --policy-name deploy-platform-ui
     aws iam delete-role --role-name ai-platform-github-deploy
     (the OIDC provider can stay; without a role that trusts it, it grants nothing)
 """
@@ -44,6 +59,13 @@ ROLE_NAME = "ai-platform-github-deploy"
 POLICY_NAME = "deploy-lambda-code"
 ECR_REPO = "ai-platform-rag-demo"
 
+UI_POLICY_NAME = "deploy-platform-ui"
+UI_DOMAIN = "platform.bridging-data.com"
+WEBSITE_ROLE_NAME = "bridging-data-website-deploy"
+WEBSITE_POLICY_NAME = "deploy-website"
+WEBSITE_DOMAIN = "bridging-data.com"
+CI_USER = "github-actions-portfolio"  # IAM user whose stored keys the roles replace
+
 # Functions the workflow may update. ai-platform-corp-api is left out on purpose: it serves
 # the separate corporate stack and is deployed by hand only.
 DEPLOYABLE_FUNCTIONS = [
@@ -58,7 +80,7 @@ DEPLOYABLE_FUNCTIONS = [
 ]
 
 
-def trust_policy(account_id: str) -> dict:
+def trust_policy(account_id: str, repo: str = GITHUB_REPO) -> dict:
     return {
         "Version": "2012-10-17",
         "Statement": [{
@@ -68,7 +90,7 @@ def trust_policy(account_id: str) -> dict:
             "Condition": {
                 "StringEquals": {
                     f"{PROVIDER_HOST}:aud": "sts.amazonaws.com",
-                    f"{PROVIDER_HOST}:sub": f"repo:{GITHUB_REPO}:ref:refs/heads/{BRANCH}",
+                    f"{PROVIDER_HOST}:sub": f"repo:{repo}:ref:refs/heads/{BRANCH}",
                 },
             },
         }],
@@ -120,6 +142,50 @@ def permissions_policy(account_id: str) -> dict:
     }
 
 
+def static_site_policy(account_id: str, bucket: str, distribution_id: str) -> dict:
+    """What `aws s3 sync --delete` plus a CloudFront invalidation need, for one site."""
+    return {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Sid": "ListBucket",
+                "Effect": "Allow",
+                "Action": "s3:ListBucket",
+                "Resource": f"arn:aws:s3:::{bucket}",
+            },
+            {
+                "Sid": "WriteObjects",
+                "Effect": "Allow",
+                "Action": ["s3:PutObject", "s3:DeleteObject"],
+                "Resource": f"arn:aws:s3:::{bucket}/*",
+            },
+            {
+                "Sid": "InvalidateCache",
+                "Effect": "Allow",
+                "Action": "cloudfront:CreateInvalidation",
+                "Resource": f"arn:aws:cloudfront::{account_id}:distribution/{distribution_id}",
+            },
+        ],
+    }
+
+
+def find_site(cloudfront, domain: str) -> tuple[str, str]:
+    """(bucket, distribution id) of the CloudFront distribution serving `domain` from S3."""
+    for page in cloudfront.get_paginator("list_distributions").paginate():
+        for dist in page["DistributionList"].get("Items", []):
+            if domain not in dist["Aliases"].get("Items", []):
+                continue
+            buckets = [
+                o["DomainName"].split(".s3.")[0]
+                for o in dist["Origins"]["Items"]
+                if ".s3." in o["DomainName"] and o["DomainName"].endswith(".amazonaws.com")
+            ]
+            if len(buckets) != 1:
+                raise SystemExit(f"ERROR: expected one S3 origin for {domain}, found {len(buckets)}")
+            return buckets[0], dist["Id"]
+    raise SystemExit(f"ERROR: no CloudFront distribution with the alias {domain}")
+
+
 def ensure_provider(iam, account_id: str) -> str:
     arn = f"arn:aws:iam::{account_id}:oidc-provider/{PROVIDER_HOST}"
     try:
@@ -135,55 +201,91 @@ def ensure_provider(iam, account_id: str) -> str:
     return arn
 
 
-def ensure_role(iam, account_id: str) -> str:
-    trust = json.dumps(trust_policy(account_id))
+def ensure_role(iam, role_name: str, trust: dict, description: str, policies: dict[str, dict]) -> str:
     try:
-        role = iam.get_role(RoleName=ROLE_NAME)["Role"]
-        iam.update_assume_role_policy(RoleName=ROLE_NAME, PolicyDocument=trust)
-        print(f"  [ok] role '{ROLE_NAME}' exists, trust policy updated")
+        role = iam.get_role(RoleName=role_name)["Role"]
+        iam.update_assume_role_policy(RoleName=role_name, PolicyDocument=json.dumps(trust))
+        print(f"  [ok] role '{role_name}' exists, trust policy updated")
     except iam.exceptions.NoSuchEntityException:
         role = iam.create_role(
-            RoleName=ROLE_NAME,
-            AssumeRolePolicyDocument=trust,
-            Description=f"GitHub Actions deploy of Lambda code from {GITHUB_REPO}@{BRANCH} (OIDC, no stored keys)",
+            RoleName=role_name,
+            AssumeRolePolicyDocument=json.dumps(trust),
+            Description=description,
             MaxSessionDuration=3600,
         )["Role"]
-        print(f"  [ok] role '{ROLE_NAME}' created")
-    iam.put_role_policy(
-        RoleName=ROLE_NAME,
-        PolicyName=POLICY_NAME,
-        PolicyDocument=json.dumps(permissions_policy(account_id)),
-    )
-    print(f"  [ok] inline policy '{POLICY_NAME}' set")
+        print(f"  [ok] role '{role_name}' created")
+    for name, document in policies.items():
+        iam.put_role_policy(RoleName=role_name, PolicyName=name, PolicyDocument=json.dumps(document))
+        print(f"  [ok] inline policy '{name}' set")
     return role["Arn"]
+
+
+def deactivate_ci_keys(iam) -> None:
+    keys = iam.list_access_keys(UserName=CI_USER)["AccessKeyMetadata"]
+    if not keys:
+        print(f"  [ok] '{CI_USER}' has no access keys")
+    for key in keys:
+        key_id = key["AccessKeyId"]
+        used = iam.get_access_key_last_used(AccessKeyId=key_id)["AccessKeyLastUsed"]
+        print(f"  key ...{key_id[-4:]}: last used {used.get('LastUsedDate', 'never')} ({used.get('ServiceName')})")
+        if key["Status"] == "Active":
+            iam.update_access_key(UserName=CI_USER, AccessKeyId=key_id, Status="Inactive")
+        print(f"  [ok] key ...{key_id[-4:]} is inactive")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="print the policies, change nothing")
+    parser.add_argument("--website-repo", metavar="OWNER/REPO", help="also set up the website deploy role")
+    parser.add_argument("--deactivate-ci-keys", action="store_true", help=f"only deactivate the keys of {CI_USER}")
     args = parser.parse_args()
 
+    iam = boto3.client("iam", region_name=REGION)
+    if args.deactivate_ci_keys:
+        if args.dry_run or args.website_repo:
+            parser.error("--deactivate-ci-keys cannot be combined with other options")
+        deactivate_ci_keys(iam)
+        return
+
     account_id = boto3.client("sts").get_caller_identity()["Account"]
+    cloudfront = boto3.client("cloudfront")
+
+    roles = [(
+        ROLE_NAME,
+        trust_policy(account_id),
+        f"GitHub Actions deploy from {GITHUB_REPO}@{BRANCH} (OIDC, no stored keys)",
+        {
+            POLICY_NAME: permissions_policy(account_id),
+            UI_POLICY_NAME: static_site_policy(account_id, *find_site(cloudfront, UI_DOMAIN)),
+        },
+    )]
+    if args.website_repo:
+        roles.append((
+            WEBSITE_ROLE_NAME,
+            trust_policy(account_id, args.website_repo),
+            f"GitHub Actions deploy of {WEBSITE_DOMAIN} (OIDC, no stored keys)",
+            {WEBSITE_POLICY_NAME: static_site_policy(account_id, *find_site(cloudfront, WEBSITE_DOMAIN))},
+        ))
 
     if args.dry_run:
-        print("Trust policy:\n" + json.dumps(trust_policy(account_id), indent=2))
-        print("\nPermissions policy:\n" + json.dumps(permissions_policy(account_id), indent=2))
+        for name, trust, _, policies in roles:
+            print(f"\nRole {name}, trust policy:\n" + json.dumps(trust, indent=2))
+            for policy_name, document in policies.items():
+                print(f"\nPolicy {policy_name}:\n" + json.dumps(document, indent=2))
         print("\n[dry run] nothing changed")
         return
 
-    iam = boto3.client("iam", region_name=REGION)
     print("\n=== Step 1: OIDC provider ===")
     ensure_provider(iam, account_id)
-    print("\n=== Step 2: Deploy role ===")
-    role_arn = ensure_role(iam, account_id)
+    print("\n=== Step 2: Deploy roles ===")
+    arns = [ensure_role(iam, *role) for role in roles]
 
+    print("\n=== Done ===")
+    for arn in arns:
+        print(f"  Role ARN : {arn}")
     print(f"""
-=== Done ===
-  Role ARN : {role_arn}
-
-Next: store the ARN as a repository *variable* (not a secret, it is not confidential):
-  GitHub > {GITHUB_REPO} > Settings > Secrets and variables > Actions > Variables
-  Name: AWS_DEPLOY_ROLE_ARN   Value: {role_arn}
+{GITHUB_REPO} reads its role ARN from the repository secret AWS_DEPLOY_ROLE_ARN
+(GitHub > Settings > Secrets and variables > Actions).
 """)
 
 
