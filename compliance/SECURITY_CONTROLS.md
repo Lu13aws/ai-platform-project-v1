@@ -21,6 +21,7 @@ It serves as evidence for the controls stated in `research/phase6/compliance_map
 | Self-registration closed | Public pool `ai-platform-public` has `AllowAdminCreateUserOnly=true` (since 2026-09-26); accounts are created by the owner. Existing accounts are unaffected | AWS Console → Cognito → Sign-up | GDPR Art. 5, NIST MANAGE |
 | Least privilege IAM | `ai-platform-corp-lambda-role` separate from public Lambda role | `scripts/deploy_corp_api.py` | AWS WAF Security Pillar |
 | No hardcoded credentials | `CORP_DATABASE_URL` and the LLM API keys come from AWS Secrets Manager (`ai-platform/corp-app-secrets`, read at cold start); the Lambda environment holds only the secret name and Cognito IDs | `aiplatform/storage/corp_db.py`, `scripts/deploy_corp_api.py` | AWS WAF Security Pillar |
+| No long-lived CI keys | GitHub Actions gets short-lived AWS credentials via OIDC; the role trusts only runs on `main`; the key of the former CI user was deactivated on 2026-12-22 | `scripts/setup_github_oidc.py`, `.github/workflows/` | AWS WAF Security Pillar |
 
 ---
 
@@ -106,7 +107,6 @@ It serves as evidence for the controls stated in `research/phase6/compliance_map
 | MFA is off on all three Cognito user pools, including the corp admin pool | Medium | Enable TOTP MFA for the `corp-admins` group |
 | Login page shows no privacy notice (registration is closed; 2 existing accounts) | Low | Add a short notice |
 | Secret rotation is disabled on all secrets | Low | Manual rotation per `INCIDENT_RESPONSE.md` |
-| CI deploys with a long-lived IAM access key (`github-actions-portfolio`, no MFA) | Low | Move to a GitHub OIDC role |
 | Right to Access API (Art. 15) incomplete | Low | `GET /corp/sources` partial; full export not implemented |
 | No formal bias evaluation process | Low | Define quarterly review when bias becomes a concern |
 | No DPA signed with OpenAI/Anthropic | Low | Standard commercial terms in use; custom DPA for enterprise clients |
