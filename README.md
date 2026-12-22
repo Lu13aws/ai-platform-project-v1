@@ -172,7 +172,7 @@ Client (bridging-data.com / CLI)
 | Chunking | langchain-text-splitters RecursiveCharacterTextSplitter |
 | Document loaders | pdfplumber (PDF), python-docx, beautifulsoup4, lxml, openpyxl — 18 formats: PDF, DOCX, TXT, MD, HTML, CSV, JSON, XLSX, PY, TS, JS, SQL, YAML, TOML, SH, TF |
 | Infrastructure | AWS Lambda (container images), RDS, API Gateway, CloudFront, EventBridge, SNS |
-| CI/CD | GitHub Actions |
+| CI/CD | GitHub Actions, AWS access via OIDC (no stored keys) |
 | Local dev | Docker Compose (pgvector/pgvector:pg16) |
 
 ---
@@ -266,7 +266,7 @@ The `docker/postgres/init.sql` script enables the `vector` and `uuid-ossp` exten
   - CloudFront → S3 static export (Next.js)
   - Cognito User Pool `ai-platform-public` — admin-created accounts only (`AllowAdminCreateUserOnly=true`; self-registration closed since 2026-09-26)
   - **Single Cognito pool** with `corp-admins` group for RBAC — LinkedIn Review + Corp Chat gated behind group membership (frontend guard + backend JWT check)
-  - GitHub Actions auto-deploy on push to `main` (changes in `apps/knowledge_platform_ui/`)
+  - GitHub Actions auto-deploy on push to `main` (changes in `apps/knowledge_platform_ui/`), see [Deploy from GitHub Actions](#deploy-from-github-actions-no-stored-aws-keys)
 
 | Lambda | Memory | Timeout | Schedule (UTC) |
 |---|---|---|---|
@@ -282,7 +282,27 @@ The `docker/postgres/init.sql` script enables the `vector` and `uuid-ossp` exten
 
 - ECR: `<AWS_ACCOUNT_ID>.dkr.ecr.eu-central-1.amazonaws.com/ai-platform-rag-demo:lambda`
 
-**Redeploy after code changes (all functions share the same image, but each is pinned to its own digest):**
+#### Deploy from GitHub Actions (no stored AWS keys)
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `deploy-platform-ui.yml` | push to `main` with UI changes, or manual | build, sync to S3, CloudFront invalidation |
+| `deploy-lambda.yml` | manual | build the image, update one function, smoke test |
+| `check-lambda-env.yml` | manual | read-only check for secrets left in Lambda environments (prints names, never values) |
+
+GitHub holds no AWS access key. Each run proves its identity to AWS with a signed OIDC token and gets temporary credentials that expire after about an hour:
+
+```text
+GitHub Actions run on main
+      ↓  OIDC token (repository + branch, signed by GitHub)
+AWS IAM checks the role's trust policy
+      ↓  temporary credentials
+S3 · CloudFront · ECR · Lambda (only what the role allows)
+```
+
+The role `ai-platform-github-deploy` trusts only this repository on `main`. It cannot change IAM, read Secrets Manager or touch `ai-platform-corp-api`. `scripts/setup_github_oidc.py` creates it and only has to run again when the rights change. It needs an admin login; AWS CloudShell is enough, so no local setup or key is required.
+
+**Manual redeploy after code changes (alternative to the workflow above; all functions share the same image, but each is pinned to its own digest):**
 
 Update only the functions whose code changed, one at a time, and smoke-test each before the next: invoke it with `{"action": "smoke_test"}`, which proves a healthy cold start without running the pipeline. A function that did not change keeps its current digest; roll back by pointing it at its previous digest.
 
@@ -476,6 +496,9 @@ Updated `pyproject.toml` (`packages`, `src`, `coverage.source`) and `Makefile` (
 - Lambda's `Errors` metric counts only unhandled errors, timeouts and out-of-memory; an error the handler catches returns normally. A pipeline that catches its own errors needs its own failure notification, or a log metric filter on its failure line added to the alarm (`scripts/setup_pipeline_alarms.py`)
 - SNS e-mail subjects must be ASCII; transliterate umlauts before publishing
 - Scripts that read `infra/*.json` must resolve the path from the repository root, not the working directory — run from `scripts/`, a deploy created a Lambda without its VPC configuration
+- A cloud access key does not belong in CI secrets if the provider supports OIDC. A stored key works from anywhere until someone revokes it; an OIDC role gives each run temporary credentials and accepts only the named repository and branch
+- Replace a key in this order: create the new role, prove every deploy works with it, deactivate the old key, check its last use, then delete the CI secrets. One CI user served two repositories here, so both had to be migrated before its key could go
+- A variable set in the Lambda environment wins over the value loaded from Secrets Manager, so a forgotten copy would also stop key rotation from taking effect; check the live environments, not only the deploy scripts
 
 ---
 
@@ -861,6 +884,13 @@ The synthesis pipeline keeps its own alarm (see above). 7 alarms in total, insid
 ---
 
 ## Project Progress
+
+### 20261222 — Deploys without stored AWS keys
+
+- Lambda and UI deploys use a GitHub OIDC role instead of a long-lived access key; the portfolio website got its own role. The old CI key is inactive and its GitHub secrets are deleted
+- New read-only workflow `check-lambda-env.yml`: 8 functions checked, no secrets in their environments (`ai-platform-corp-api` is not covered)
+- Rights were granted once through AWS CloudShell; deploys no longer depend on a local machine
+- PRs #74, #78, #79
 
 ### 20261217 — Phase 7 step 1–3: clean radar data, monthly digest, SynthesisAgent (internal)
 
