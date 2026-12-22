@@ -1,0 +1,129 @@
+name: Deploy Lambda code
+
+# Manual only: Actions > Deploy Lambda code > Run workflow (or the REST dispatch API).
+# Builds the shared image, pushes it with a timestamp tag and points ONE function at the
+# new digest, then smoke-tests it. Configuration, env vars and secrets are not touched;
+# those still go through scripts/deploy_*.py on a machine with admin credentials.
+#
+# AWS access via OIDC (scripts/setup_github_oidc.py): no stored AWS keys. The role only
+# trusts runs on main, so the workflow must be started from main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      function:
+        description: Lambda function to update
+        required: true
+        type: choice
+        options:
+          - ai-platform-token-price-pipeline
+          - ai-platform-radar-pipeline
+          - ai-platform-competitor-pipeline
+          - ai-platform-regulatory-pipeline
+          - ai-platform-content-creator
+          - ai-platform-synthesis-pipeline
+          - ai-platform-cleanup
+          - ai-platform-rag-demo
+      run_after_deploy:
+        description: Invoke the pipeline once after the smoke test (action "run")
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for AWS
+
+concurrency:
+  group: deploy-lambda
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-central-1
+  ECR_REPO: ai-platform-rag-demo
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Unit tests (deploy only what passes)
+        run: |
+          uv sync --locked
+          uv run pytest tests/unit -q
+
+      - name: AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: ECR login
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image (timestamp tag)
+        id: image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          TAG="lambda-$(date -u +%Y%m%d%H%M)"
+          docker build --no-cache --provenance=false --platform linux/amd64 \
+            -f Dockerfile.lambda -t "$REGISTRY/$ECR_REPO:$TAG" .
+          docker push "$REGISTRY/$ECR_REPO:$TAG"
+          DIGEST=$(aws ecr describe-images --repository-name "$ECR_REPO" \
+            --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "uri=$REGISTRY/$ECR_REPO@$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Point function at new digest
+        env:
+          FUNCTION: ${{ inputs.function }}
+          IMAGE_URI: ${{ steps.image.outputs.uri }}
+        run: |
+          set -euo pipefail
+          PREVIOUS=$(aws lambda get-function --function-name "$FUNCTION" --query 'Code.ImageUri' --output text)
+          echo "Previous image (rollback target): ${PREVIOUS##*@}"
+          aws lambda update-function-code --function-name "$FUNCTION" --image-uri "$IMAGE_URI" > /dev/null
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION"
+
+      - name: Smoke test
+        env:
+          FUNCTION: ${{ inputs.function }}
+        run: |
+          set -euo pipefail
+          aws lambda invoke --function-name "$FUNCTION" --cli-binary-format raw-in-base64-out \
+            --payload '{"action":"smoke_test"}' smoke.json > /dev/null
+          # Print only the status: this repository is public, and so are its workflow logs.
+          python3 -c "import json,sys; r=json.load(open('smoke.json')); print('smoke:', r.get('status'), 'database:', 'ok' if r.get('database')=='ok' else 'FAILED'); sys.exit(0 if r.get('status')=='ok' else 1)"
+
+      - name: Move the lambda tag to the new image
+        # scripts/deploy_*.py deploy ':lambda'; keep it on the newest tested image so a later
+        # script run does not roll the function back.
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          docker tag "$REGISTRY/$ECR_REPO:$TAG" "$REGISTRY/$ECR_REPO:lambda"
+          docker push "$REGISTRY/$ECR_REPO:lambda"
+
+      - name: Run pipeline once
+        if: inputs.run_after_deploy
+        env:
+          FUNCTION: ${{ inputs.function }}
+        run: |
+          set -euo pipefail
+          aws lambda invoke --function-name "$FUNCTION" --cli-read-timeout 960 \
+            --cli-binary-format raw-in-base64-out --payload '{"action":"run"}' run.json > /dev/null
+          # Status only (public logs); details are in CloudWatch.
+          python3 -c "import json,sys; r=json.load(open('run.json')); print('run statusCode:', r.get('statusCode')); sys.exit(0 if r.get('statusCode')==200 else 1)"
