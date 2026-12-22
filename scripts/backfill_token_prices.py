@@ -40,6 +40,7 @@ from aiplatform.agents.token_price_reporter import (
     extract_prices,
     fetch_commits_since,
     fetch_price_data_at_commit,
+    last_commit_per_day,
 )
 from aiplatform.storage.database import engine, get_async_session
 from aiplatform.storage.s3 import S3Client
@@ -99,7 +100,7 @@ async def run_backfill() -> None:
     print()
 
     print("  Fetching commit list from GitHub...")
-    commits = fetch_commits_since(since_iso)
+    commits = last_commit_per_day(fetch_commits_since(since_iso))
     new_commits = [c for c in commits if c["sha"] not in existing_shas]
     print(f"  {len(commits)} total commits, {len(new_commits)} to process")
     print()
@@ -198,7 +199,8 @@ async def run_backfill() -> None:
             })
             total_in_db += 1
 
-    report = build_report_payload(snapshots_by_model, now)
+    current_catalog = fetch_price_data_at_commit(commits[-1]["sha"]) if commits else None
+    report = build_report_payload(snapshots_by_model, now, current_catalog)
     json_bytes = json.dumps(report, indent=2, ensure_ascii=False).encode("utf-8")
 
     s3 = S3Client()
