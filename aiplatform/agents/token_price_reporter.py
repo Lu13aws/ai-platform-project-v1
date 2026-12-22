@@ -18,9 +18,9 @@ S3 key pattern:
   token-prices/reports/latest.json   (stable key for portfolio website)
 """
 
-import base64
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -50,37 +50,23 @@ _LITELLM_REPO = "BerriAI/litellm"
 _PRICE_FILE = "model_prices_and_context_window.json"
 _API_SLEEP = 0.5  # seconds between GitHub API calls
 
-TRACKED_MODELS: set[str] = {
-    # OpenAI
-    "gpt-4",
-    "gpt-4-turbo",
-    "gpt-4o",
-    "gpt-4o-mini",
-    "gpt-3.5-turbo",
-    "o1",
-    "o1-mini",
-    "o3-mini",
-    # Anthropic
-    "claude-3-opus-20240229",
-    "claude-3-sonnet-20240229",
-    "claude-3-haiku-20240307",
-    "claude-3-5-sonnet-20240620",
-    "claude-3-5-sonnet-20241022",
-    "claude-3-5-haiku-20241022",
-    # Google
-    "gemini/gemini-pro",
-    "gemini/gemini-1.5-pro",
-    "gemini/gemini-1.5-flash",
-    "gemini/gemini-2.0-flash",
-    # Mistral
-    "mistral/mistral-large-latest",
-    "mistral/mistral-small-latest",
-    # Meta / Groq
-    "groq/llama-3.1-70b-versatile",
-    "groq/llama-3.1-8b-instant",
-}
-
+# model_id (LiteLLM key) -> display name. Legacy entries stay so their history
+# remains in the report; they are flagged "listed": false once LiteLLM drops them.
 DISPLAY_NAMES: dict[str, str] = {
+    # OpenAI — current
+    "gpt-5.6": "GPT-5.6",
+    "gpt-5.6-terra": "GPT-5.6 Terra",
+    "gpt-5.6-luna": "GPT-5.6 Luna",
+    "gpt-5.5": "GPT-5.5",
+    "gpt-5.4": "GPT-5.4",
+    "gpt-5.4-mini": "GPT-5.4 mini",
+    "gpt-5.4-nano": "GPT-5.4 nano",
+    "gpt-5": "GPT-5",
+    "gpt-5-mini": "GPT-5 mini",
+    "gpt-4.1": "GPT-4.1",
+    "o3": "o3",
+    "o4-mini": "o4-mini",
+    # OpenAI — legacy
     "gpt-4": "GPT-4",
     "gpt-4-turbo": "GPT-4 Turbo",
     "gpt-4o": "GPT-4o",
@@ -89,21 +75,63 @@ DISPLAY_NAMES: dict[str, str] = {
     "o1": "o1",
     "o1-mini": "o1-mini",
     "o3-mini": "o3-mini",
+    # Anthropic — current
+    "claude-fable-5-2": "Claude Fable 5.2",
+    "claude-fable-5": "Claude Fable 5",
+    "claude-opus-5-5": "Claude Opus 5.5",
+    "claude-opus-5": "Claude Opus 5",
+    "claude-opus-4-7": "Claude Opus 4.7",
+    "claude-sonnet-5-5": "Claude Sonnet 5.5",
+    "claude-sonnet-5": "Claude Sonnet 5",
+    "claude-sonnet-4-6": "Claude Sonnet 4.6",
+    "claude-haiku-5-5": "Claude Haiku 5.5",
+    "claude-haiku-4-5": "Claude Haiku 4.5",
+    # Anthropic — legacy
     "claude-3-opus-20240229": "Claude 3 Opus",
     "claude-3-sonnet-20240229": "Claude 3 Sonnet",
     "claude-3-haiku-20240307": "Claude 3 Haiku",
     "claude-3-5-sonnet-20240620": "Claude 3.5 Sonnet",
     "claude-3-5-sonnet-20241022": "Claude 3.5 Sonnet v2",
     "claude-3-5-haiku-20241022": "Claude 3.5 Haiku",
+    # Google — current
+    "gemini/gemini-3.8-flash": "Gemini 3.8 Flash",
+    "gemini/gemini-3.7-flash": "Gemini 3.7 Flash",
+    "gemini/gemini-3.6-flash": "Gemini 3.6 Flash",
+    "gemini/gemini-3.5-flash": "Gemini 3.5 Flash",
+    "gemini/gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
+    "gemini/gemini-3.1-pro-preview": "Gemini 3.1 Pro (Preview)",
+    "gemini/gemini-2.5-pro": "Gemini 2.5 Pro",
+    "gemini/gemini-2.5-flash": "Gemini 2.5 Flash",
+    "gemini/gemini-2.5-flash-lite": "Gemini 2.5 Flash-Lite",
+    # Google — legacy
     "gemini/gemini-pro": "Gemini Pro",
     "gemini/gemini-1.5-pro": "Gemini 1.5 Pro",
     "gemini/gemini-1.5-flash": "Gemini 1.5 Flash",
     "gemini/gemini-2.0-flash": "Gemini 2.0 Flash",
+    # Mistral
     "mistral/mistral-large-latest": "Mistral Large",
+    "mistral/mistral-medium-latest": "Mistral Medium",
     "mistral/mistral-small-latest": "Mistral Small",
+    # xAI
+    "xai/grok-4.7": "Grok 4.7",
+    # Meta / Groq — legacy
     "groq/llama-3.1-70b-versatile": "Llama 3.1 70B",
     "groq/llama-3.1-8b-instant": "Llama 3.1 8B",
 }
+
+TRACKED_MODELS: set[str] = set(DISPLAY_NAMES)
+
+# Prefixes used to suggest new, not yet tracked models in the report
+_CANDIDATE_PREFIXES = ("gpt-5", "o5", "claude-", "gemini/gemini-", "mistral/", "xai/grok-")
+
+# Variants that are not separate models for a price comparison
+_CANDIDATE_SKIP = re.compile(
+    r"latest|preview|beta|experimental|reasoning|cyber|search|chat|tts|robotics|code|"
+    r"vibe|glm|gemma|eap|-\d{4}-?\d{2}-?\d{2}|-\d{4}$"
+)
+
+# Lambda timeout is 600 s: stop fetching commits after this and resume next run
+_TIME_BUDGET_S = 420
 
 
 def derive_provider(model_id: str) -> str:
@@ -117,6 +145,8 @@ def derive_provider(model_id: str) -> str:
         return "mistral"
     if model_id.startswith("groq/"):
         return "groq"
+    if model_id.startswith("xai/"):
+        return "xai"
     return "unknown"
 
 
@@ -158,11 +188,47 @@ def fetch_commits_since(since_iso: str) -> list[dict]:
 
 
 def fetch_price_data_at_commit(sha: str) -> dict:
-    """Fetch and decode model_prices_and_context_window.json at a specific commit SHA."""
+    """Fetch model_prices_and_context_window.json at a specific commit SHA.
+
+    Uses the raw media type: the file is larger than 1 MB, and above that size the
+    contents API returns an empty "content" field with encoding "none".
+    """
     url = f"{_GITHUB_API}/repos/{_LITELLM_REPO}/contents/{_PRICE_FILE}?ref={sha}"
-    data = _github_get(url)
-    content = base64.b64decode(data["content"]).decode("utf-8")
-    return json.loads(content)
+    headers = _github_headers()
+    headers["Accept"] = "application/vnd.github.raw+json"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def last_commit_per_day(commits: list[dict]) -> list[dict]:
+    """Keep only the last commit of each UTC day (input and output chronological).
+
+    LiteLLM changes the price file several times a day; daily resolution is enough
+    for a weekly price report and cuts the downloads (each ~6 MB) by ~5x.
+    """
+    by_day: dict[str, dict] = {}
+    for c in commits:
+        by_day[c["commit"]["committer"]["date"][:10]] = c
+    return list(by_day.values())
+
+
+def find_untracked_candidates(price_data: dict) -> list[str]:
+    """Chat models of the tracked providers that LiteLLM lists but we don't track yet.
+
+    Dated snapshots, aliases (-latest), previews and special variants are left out;
+    regional/bedrock keys don't match the prefixes.
+    """
+    out = []
+    for key, entry in price_data.items():
+        if key in TRACKED_MODELS or not isinstance(entry, dict):
+            continue
+        if entry.get("mode") != "chat" or not key.startswith(_CANDIDATE_PREFIXES):
+            continue
+        if _CANDIDATE_SKIP.search(key):
+            continue
+        out.append(key)
+    return sorted(out)
 
 
 def extract_prices(price_data: dict) -> dict[str, dict]:
@@ -197,11 +263,18 @@ def _change_pct(history: list[dict], current_input: float, cutoff: datetime) -> 
     return round((current_input - ref_input) / ref_input * 100, 1)
 
 
-def build_report_payload(snapshots_by_model: dict[str, list[dict]], generated_at: datetime) -> dict:
+def build_report_payload(
+    snapshots_by_model: dict[str, list[dict]],
+    generated_at: datetime,
+    current_catalog: dict | None = None,
+) -> dict:
     """
     Build the full JSON report payload from a dict of {model_id: [snapshots sorted by date]}.
     Each snapshot dict: {effective_date, input_cost_per_token, output_cost_per_token,
                          context_window, source_commit_sha}
+    current_catalog: the latest LiteLLM price file. When given, each model gets
+    "listed" (still in LiteLLM) and "deprecation_date", and the report lists
+    untracked candidate models.
     """
     now = generated_at
     cutoff_90d = now - timedelta(days=90)
@@ -244,8 +317,12 @@ def build_report_payload(snapshots_by_model: dict[str, list[dict]], generated_at
             "change_pct_90d": _change_pct(history, current_input, cutoff_90d),
             "change_pct_1y": _change_pct(history, current_input, cutoff_1y),
         })
+        if current_catalog is not None:
+            entry = current_catalog.get(model_id)
+            models_out[-1]["listed"] = bool(entry)
+            models_out[-1]["deprecation_date"] = (entry or {}).get("deprecation_date")
 
-    return {
+    report = {
         "schema_version": _SCHEMA_VERSION,
         "generated_at": generated_at.isoformat(),
         "summary": {
@@ -256,6 +333,9 @@ def build_report_payload(snapshots_by_model: dict[str, list[dict]], generated_at
         },
         "models": models_out,
     }
+    if current_catalog is not None:
+        report["untracked_candidates"] = find_untracked_candidates(current_catalog)
+    return report
 
 
 # ── Agent ──────────────────────────────────────────────────────────────────────
@@ -287,17 +367,18 @@ class TokenPriceReporterAgent:
         result = TokenPriceReportResult()
         now = datetime.now(UTC)
 
-        # Determine since when to fetch commits
-        latest_processed = await session.scalar(
-            select(TokenPriceCommitProcessed.processed_at)
-            .order_by(TokenPriceCommitProcessed.processed_at.desc())
+        # Determine since when to fetch commits. Anchor on the commit date of the
+        # newest stored price change, not on processed_at (wall clock): a run that
+        # timed out half-way would otherwise leave a gap that is never filled.
+        latest_change = await session.scalar(
+            select(TokenPriceSnapshot.effective_date)
+            .order_by(TokenPriceSnapshot.effective_date.desc())
             .limit(1)
         )
-        # Fetch from 25 months ago on first run; otherwise a week before last processed
-        if latest_processed is None:
+        if latest_change is None:
             since_dt = now - timedelta(days=25 * 30)
         else:
-            since_dt = latest_processed - timedelta(days=7)
+            since_dt = latest_change - timedelta(days=1)
         since_iso = since_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
         # Load already-processed SHAs to skip duplicates
@@ -312,7 +393,11 @@ class TokenPriceReporterAgent:
             result.error = f"GitHub API error: {exc}"
             return result
 
+        commits = last_commit_per_day(commits)
         new_commits = [c for c in commits if c["sha"] not in existing_shas]
+        started = time.monotonic()
+        latest_price_data: dict | None = None
+        latest_price_sha = ""
         print(f"  [github] {len(commits)} commits found, {len(new_commits)} new")
 
         if not new_commits:
@@ -335,6 +420,9 @@ class TokenPriceReporterAgent:
                 }
 
             for commit in new_commits:
+                if time.monotonic() - started > _TIME_BUDGET_S:
+                    print("  [github] time budget reached — resuming on next run")
+                    break
                 sha = commit["sha"]
                 committed_at_str = commit["commit"]["committer"]["date"]
                 committed_at = datetime.fromisoformat(committed_at_str.replace("Z", "+00:00"))
@@ -346,6 +434,7 @@ class TokenPriceReporterAgent:
                     print(f"  [warn] failed to fetch {sha[:8]}: {exc} — skipping")
                     continue
 
+                latest_price_data, latest_price_sha = price_data, sha
                 prices = extract_prices(price_data)
                 new_snapshots = 0
 
@@ -402,7 +491,12 @@ class TokenPriceReporterAgent:
             total_snapshots += 1
 
         result.models_tracked = len(snapshots_by_model)
-        report = build_report_payload(snapshots_by_model, now)
+        if commits and latest_price_sha != commits[-1]["sha"]:
+            try:
+                latest_price_data = fetch_price_data_at_commit(commits[-1]["sha"])
+            except Exception as exc:
+                print(f"  [warn] could not load current catalog: {exc}")
+        report = build_report_payload(snapshots_by_model, now, latest_price_data)
 
         # Upload to S3
         ts = now.strftime("%Y%m%d_%H%M%S")
