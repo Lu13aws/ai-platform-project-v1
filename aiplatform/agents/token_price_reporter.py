@@ -46,6 +46,7 @@ _LATEST_JSON_KEY = "token-prices/reports/latest.json"
 _SCHEMA_VERSION = 1
 
 _GITHUB_API = "https://api.github.com"
+_RAW_BASE = "https://raw.githubusercontent.com"
 _LITELLM_REPO = "BerriAI/litellm"
 _PRICE_FILE = "model_prices_and_context_window.json"
 _API_SLEEP = 0.5  # seconds between GitHub API calls
@@ -190,13 +191,13 @@ def fetch_commits_since(since_iso: str) -> list[dict]:
 def fetch_price_data_at_commit(sha: str) -> dict:
     """Fetch model_prices_and_context_window.json at a specific commit SHA.
 
-    Uses the raw media type: the file is larger than 1 MB, and above that size the
-    contents API returns an empty "content" field with encoding "none".
+    Read from raw.githubusercontent.com, not the REST API: the file is larger than
+    1 MB (the contents API then returns empty content), and raw downloads do not
+    count against the API rate limit (60 requests/hour without GITHUB_TOKEN), which
+    the commit listing already uses up on a catch-up run.
     """
-    url = f"{_GITHUB_API}/repos/{_LITELLM_REPO}/contents/{_PRICE_FILE}?ref={sha}"
-    headers = _github_headers()
-    headers["Accept"] = "application/vnd.github.raw+json"
-    req = urllib.request.Request(url, headers=headers)
+    url = f"{_RAW_BASE}/{_LITELLM_REPO}/{sha}/{_PRICE_FILE}"
+    req = urllib.request.Request(url, headers={"User-Agent": "ai-platform-token-price-radar"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
