@@ -152,7 +152,7 @@ For P1 and P2 incidents:
 | Role | Contact |
 |---|---|
 | Platform owner / data controller | Luciano — <OWNER_EMAIL> |
-| AWS account access | Root account and the human IAM user use MFA. The CI user `github-actions-portfolio` uses a long-lived access key without MFA |
+| AWS account access | Root account and the human IAM user use MFA. GitHub Actions deploys with short-lived credentials via OIDC roles; the access key of the former CI user `github-actions-portfolio` was deactivated on 2026-12-22 |
 | OpenAI support | https://help.openai.com |
 | Anthropic support | https://console.anthropic.com |
 
