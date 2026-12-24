@@ -9,7 +9,7 @@ import pytest
 from aiplatform.settings import settings
 from aiplatform.storage.models import Chunk, Document, Embedding
 from apps.rag_demo.api.schemas import IngestRequest
-from apps.rag_demo.services.ingest_service import APP_NAME, IngestService
+from apps.rag_demo.services.ingest_service import IngestService
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -55,7 +55,7 @@ async def test_ingest_new_document(db_session, mock_llm_provider, tmp_path):
         select(Document).where(Document.source_uri == str(doc_path))
     )
     assert doc is not None
-    assert doc.app_name == APP_NAME
+    assert doc.app_name == "rag_demo"
 
 
 async def test_ingest_skips_unchanged_document(db_session, mock_llm_provider, tmp_path):

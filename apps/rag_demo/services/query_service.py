@@ -10,6 +10,7 @@ import json
 
 from aiplatform.llm import LLMProvider, Message, get_llm_provider
 from aiplatform.retrieval.embedder import Embedder
+from aiplatform.retrieval.public_source import public_source
 from aiplatform.retrieval.vector_store import SearchResult, VectorStore
 from apps.rag_demo.api.schemas import QueryRequest, QueryResponse, SourceReference
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -117,7 +118,7 @@ class QueryService:
 
         # 4. Build numbered context blocks
         context_blocks = [
-            f"[{i}] {r.content}\nSource: {r.source_uri}"
+            f"[{i}] {r.content}\nSource: {public_source(r.source_uri)}"
             for i, r in enumerate(results, start=1)
         ]
         context = "\n\n".join(context_blocks)
@@ -135,7 +136,7 @@ class QueryService:
         sources = [
             SourceReference(
                 chunk_id=str(r.chunk_id),
-                source_uri=r.source_uri,
+                source_uri=public_source(r.source_uri),
                 score=None if r.score is None else round(r.score, 4),
                 excerpt=r.content[:300].strip(),
             )

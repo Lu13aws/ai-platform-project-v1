@@ -29,11 +29,11 @@ DOCUMENTS = [
         "metadata": {"category": "security", "source": "nist.gov", "year": 2012},
     },
     {
-        "name": "NIST Cybersecurity Framework v1.1",
-        "filename": "nist_csf_v1.1.pdf",
-        "url": "https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.04162018.pdf",
-        "title": "NIST Cybersecurity Framework v1.1",
-        "metadata": {"category": "security", "source": "nist.gov", "year": 2018},
+        "name": "NIST Cybersecurity Framework 2.0",
+        "filename": "nist_csf_v2.0.pdf",
+        "url": "https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf",
+        "title": "NIST Cybersecurity Framework 2.0",
+        "metadata": {"category": "security", "source": "nist.gov", "year": 2024},
     },
     {
         "name": "AWS Well-Architected Framework",
