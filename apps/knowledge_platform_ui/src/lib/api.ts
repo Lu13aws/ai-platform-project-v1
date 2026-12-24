@@ -95,7 +95,7 @@ export interface SkillsResponse {
 export interface SourceReference {
   chunk_id: string
   source_uri: string
-  score: number
+  score: number | null // null: read from a table, not found by similarity
   excerpt: string
 }
 

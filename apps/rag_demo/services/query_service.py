@@ -8,9 +8,9 @@ query. The answer is given in the language of the question.
 
 import json
 
-from aiplatform.llm import Message, get_llm_provider
+from aiplatform.llm import LLMProvider, Message, get_llm_provider
 from aiplatform.retrieval.embedder import Embedder
-from aiplatform.retrieval.vector_store import VectorStore
+from aiplatform.retrieval.vector_store import SearchResult, VectorStore
 from apps.rag_demo.api.schemas import QueryRequest, QueryResponse, SourceReference
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -78,21 +78,33 @@ class QueryService:
 
     async def query(self, request: QueryRequest) -> QueryResponse:
         provider = get_llm_provider()
-        embedder = Embedder(provider)
 
-        # 1. Rewrite the question into an English search query, then embed it
+        # 1. Rewrite the question into an English search query
         search_query, language, rewrite_in, rewrite_out = await _search_query(provider, request.question)
-        query_embedding = await embedder.embed_query(search_query)
 
         # 2. Retrieve relevant chunks
-        store = VectorStore(self._session)
-        results = await store.search(
+        results = await self._search(provider, search_query, request.top_k)
+
+        return await self._answer(provider, request.question, language, results, rewrite_in, rewrite_out)
+
+    async def _search(self, provider: LLMProvider, search_query: str, top_k: int) -> list[SearchResult]:
+        query_embedding = await Embedder(provider).embed_query(search_query)
+        return await VectorStore(self._session).search(
             query_embedding.vector,
-            top_k=request.top_k,
+            top_k=top_k,
             app_name=self._app_name,
             similarity_threshold=self._similarity_threshold,
         )
 
+    async def _answer(
+        self,
+        provider: LLMProvider,
+        question: str,
+        language: str,
+        results: list[SearchResult],
+        rewrite_in: int,
+        rewrite_out: int,
+    ) -> QueryResponse:
         # 3. Short-circuit if nothing was found — don't waste a second LLM call
         if not results:
             return QueryResponse(
@@ -114,7 +126,7 @@ class QueryService:
         messages = [
             Message(
                 role="user",
-                content=f"Context:\n{context}\n\nQuestion: {request.question}",
+                content=f"Context:\n{context}\n\nQuestion: {question}",
             ),
         ]
         llm_response = await provider.complete(messages, system_prompt=self._system_prompt + _LANGUAGE_RULE)
@@ -124,7 +136,7 @@ class QueryService:
             SourceReference(
                 chunk_id=str(r.chunk_id),
                 source_uri=r.source_uri,
-                score=round(r.score, 4),
+                score=None if r.score is None else round(r.score, 4),
                 excerpt=r.content[:300].strip(),
             )
             for r in results

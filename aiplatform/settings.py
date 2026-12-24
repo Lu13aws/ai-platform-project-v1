@@ -91,6 +91,8 @@ class Settings(BaseSettings):
 
     openai_api_key: SecretStr = Field(default=SecretStr(""))
     openai_chat_model: str = "gpt-4o-mini"
+    # AI Chat of the knowledge platform (OpenAI only). Falls back to openai_chat_model if a call fails.
+    platform_chat_model: str = "gpt-6-luna"
     # New manual regulatory documents (a few per year, ~25k tokens each): gpt-4o-mini twice described
     # the AI Omnibus' relaxed AI-literacy duty as a new obligation; gpt-4o got the direction right.
     regulatory_new_document_model: str = "gpt-4o"

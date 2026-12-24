@@ -1,3 +1,4 @@
+import re
 from collections.abc import AsyncIterator
 
 from openai import AsyncOpenAI
@@ -9,6 +10,22 @@ from aiplatform.llm.base import (
     LLMResponse,
     Message,
 )
+
+_REASONING_MODEL = re.compile(r"^(gpt-([5-9]|\d{2,})|o\d)")
+
+
+def _limits(model: str, max_tokens: int, temperature: float) -> dict:
+    """Output limit and sampling parameters in the form the model accepts.
+
+    From GPT-5 on, `max_tokens` is rejected and `temperature` only works without reasoning.
+    "none" keeps the behaviour of the older models: no hidden reasoning tokens that eat up a small
+    output limit. The o-series cannot switch reasoning off, so it gets no temperature.
+    """
+    if not _REASONING_MODEL.match(model):
+        return {"max_tokens": max_tokens, "temperature": temperature}
+    if model.startswith("o"):
+        return {"max_completion_tokens": max_tokens}
+    return {"max_completion_tokens": max_tokens, "temperature": temperature, "reasoning_effort": "none"}
 
 
 class OpenAIProvider(LLMProvider):
@@ -54,8 +71,11 @@ class OpenAIProvider(LLMProvider):
         response = await self._client.chat.completions.create(
             model=self._chat_model,
             messages=oai_messages,  # type: ignore[arg-type]
-            temperature=temperature if temperature is not None else self._temperature,
-            max_tokens=max_tokens if max_tokens is not None else self._max_tokens,
+            **_limits(
+                self._chat_model,
+                max_tokens if max_tokens is not None else self._max_tokens,
+                temperature if temperature is not None else self._temperature,
+            ),
             store=False,  # newer OpenAI accounts store chat completions by default
         )
         usage = response.usage
@@ -84,8 +104,11 @@ class OpenAIProvider(LLMProvider):
         stream = await self._client.chat.completions.create(
             model=self._chat_model,
             messages=oai_messages,  # type: ignore[arg-type]
-            temperature=temperature if temperature is not None else self._temperature,
-            max_tokens=max_tokens if max_tokens is not None else self._max_tokens,
+            **_limits(
+                self._chat_model,
+                max_tokens if max_tokens is not None else self._max_tokens,
+                temperature if temperature is not None else self._temperature,
+            ),
             store=False,  # newer OpenAI accounts store chat completions by default
             stream=True,
         )

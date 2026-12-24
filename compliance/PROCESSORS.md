@@ -30,9 +30,9 @@ ingested. The only personal data that may reach third-party processors is:
 | **Company** | OpenAI, L.L.C. |
 | **Address** | 3180 18th St, San Francisco, CA 94110, USA |
 | **Role** | Sub-processor (Art. 28 GDPR) |
-| **Services used** | Embeddings API (`text-embedding-3-small`), Chat Completions API (`gpt-4o-mini`) |
-| **Data sent** | Text chunks extracted from indexed documents; user questions submitted to the RAG system |
-| **Data NOT sent** | Raw source documents; database contents; user credentials; audit logs |
+| **Services used** | Embeddings API (`text-embedding-3-small`), Chat Completions API (`gpt-4o-mini`, AI Chat: `gpt-6-luna`) |
+| **Data sent** | Text chunks extracted from indexed documents; user questions submitted to the RAG system; for the AI Chat also rows with public radar signals, regulatory changes and token list prices |
+| **Data NOT sent** | Raw source documents; other database contents; user credentials; audit logs |
 | **Processing location** | USA (data may be processed outside EEA) |
 | **Transfer mechanism** | Standard Contractual Clauses (SCCs) — included in OpenAI's DPA |
 | **Data retention by OpenAI** | API inputs/outputs not used for training by default; retained up to 30 days for abuse monitoring (per OpenAI API data usage policy as of June 2026; not re-verified) |
@@ -59,8 +59,8 @@ ingested. The only personal data that may reach third-party processors is:
 | **Address** | 548 Market St #31567, San Francisco, CA 94104, USA |
 | **Role** | Sub-processor (Art. 28 GDPR) — alternative/configurable provider |
 | **Services used** | Messages API (Claude models) |
-| **Data sent** | Text chunks extracted from indexed documents; user questions submitted to the RAG system |
-| **Data NOT sent** | Raw source documents; database contents; user credentials; audit logs |
+| **Data sent** | Text chunks extracted from indexed documents; user questions submitted to the RAG system; for the AI Chat also rows with public radar signals, regulatory changes and token list prices |
+| **Data NOT sent** | Raw source documents; other database contents; user credentials; audit logs |
 | **Processing location** | USA (data may be processed outside EEA) |
 | **Transfer mechanism** | Standard Contractual Clauses (SCCs) — included in Anthropic's DPA |
 | **Data retention by Anthropic** | API inputs/outputs not used for training without opt-in; retained up to 30 days (per Anthropic's usage policy as of June 2026; not re-verified) |

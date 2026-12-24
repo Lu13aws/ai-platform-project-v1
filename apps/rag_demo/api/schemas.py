@@ -24,7 +24,7 @@ class QueryRequest(BaseModel):
 class SourceReference(BaseModel):
     chunk_id: str
     source_uri: str
-    score: float
+    score: float | None  # None: read from a table, not found by similarity
     excerpt: str
 
 

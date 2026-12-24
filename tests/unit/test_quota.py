@@ -180,7 +180,8 @@ def _app_with(router_module, monkeypatch):
     def _must_not_run(*_args, **_kwargs):
         raise AssertionError("QueryService (embedding + LLM) ran although the quota is exhausted")
 
-    monkeypatch.setattr(router_module, "QueryService", _must_not_run)
+    service = "ChatService" if hasattr(router_module, "ChatService") else "QueryService"
+    monkeypatch.setattr(router_module, service, _must_not_run)
     app = FastAPI()
     register_quota_handler(app)
     app.include_router(router_module.router, prefix="/api/v1")

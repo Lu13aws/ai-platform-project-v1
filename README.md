@@ -1041,7 +1041,7 @@ The synthesis pipeline keeps its own alarm (see above). 7 alarms in total, insid
 **Completed:**
 - `ReportIndexerAgent` (`aiplatform/agents/report_indexer.py`) — new agent that downloads JSON reports from S3, converts them to readable text, and ingests them into the vector store via `ingest_skill`
 - **Auto-indexing** added as pipeline Phase 5 in all three pipelines (radar, competitor, regulatory) — runs automatically after each reporter phase, before the notifier
-- AI Chat can now answer questions about the latest reports without any manual indexing step
+- AI Chat can now answer questions about the latest reports without any manual indexing step (since December 2026 it reads news, ratings and prices from the pipeline tables, see [ADR 0010](docs/adr/0010-ai-chat-reads-pipeline-tables.md))
 - **Session isolation**: indexer manages its own `async with get_async_session()` — errors never corrupt the pipeline session
 - **Content-hash dedup** added to `ingest_skill` — prevents `UniqueViolationError` when identical report content appears under a new timestamped S3 key
 - **asyncpg warm-container fix**: all pipeline handlers now call `await engine.dispose()` in `try/finally` at the end of `_run_pipeline()` — prevents "Future attached to different loop" on Lambda warm-container reuse
