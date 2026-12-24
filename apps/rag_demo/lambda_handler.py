@@ -1,4 +1,6 @@
 
+import json
+
 from aiplatform.loop import run_preserving_loop
 from aiplatform.smoke import handle_smoke_test
 from apps.rag_demo.main import app
@@ -87,6 +89,20 @@ async def _delete_namespace(app_name, expected_documents, confirm, dry_run: bool
         await engine.dispose()
 
 
+async def _refresh_demo_documents() -> dict:
+    """Replace the outdated NIST CSF 1.1 of the public demo with version 2.0 (repeatable)."""
+    from aiplatform.storage.database import create_oneshot_engine
+    from apps.rag_demo.services.demo_documents import replace_nist_csf
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    engine = create_oneshot_engine()
+    try:
+        async with AsyncSession(engine) as session, session.begin():  # all or nothing
+            return await replace_nist_csf(session)
+    finally:
+        await engine.dispose()
+
+
 def handler(event, context):
     smoke = handle_smoke_test(event, "rag-demo")
     if smoke is not None:
@@ -104,6 +120,8 @@ def handler(event, context):
             return {"status": "error", "error": "list_documents needs a non-empty app_name"}
         documents = run_preserving_loop(_list_documents(app_name, event.get("include_hash") is True))
         return {"status": "ok", "app_name": app_name, "count": len(documents), "documents": documents}
+    if event.get("action") == "run":  # "Deploy Lambda code" in mode run_only
+        return {"statusCode": 200, "body": json.dumps({"results": run_preserving_loop(_refresh_demo_documents())})}
     if event.get("action") == "delete_namespace":
         from aiplatform.storage.namespace_delete import NamespaceDeleteRefused
 

@@ -4,6 +4,7 @@ Ingestion service: load → deduplicate → chunk → embed → store.
 
 from uuid import uuid4
 
+from aiplatform.ingestion.base import LoadedDocument
 from aiplatform.ingestion.chunker import Chunker
 from aiplatform.ingestion.deduplication import content_changed, hash_content
 from aiplatform.ingestion.loaders import get_loader, validate_source_path
@@ -27,12 +28,17 @@ class IngestService:
         validate_source_path(request.source_uri)
         loader = get_loader(request.source_uri)
         loaded_doc = await loader.load(request.source_uri)
+        return await self.ingest_loaded(loaded_doc, request.source_uri, request.title, request.metadata)
 
+    async def ingest_loaded(
+        self, loaded_doc: LoadedDocument, source_uri: str, title: str | None, metadata: dict
+    ) -> IngestResponse:
+        """Deduplicate, chunk, embed and store a document whose text is already extracted."""
         # 2. Deduplication — check if this source was previously ingested
         new_hash = hash_content(loaded_doc.content)
 
         existing_by_uri = await self._session.scalar(
-            select(Document).where(Document.source_uri == request.source_uri)
+            select(Document).where(Document.source_uri == source_uri)
         )
 
         if existing_by_uri is not None:
@@ -66,7 +72,7 @@ class IngestService:
 
         # 3. Chunk
         chunker = Chunker()
-        merged_metadata = {**loaded_doc.metadata, **request.metadata}
+        merged_metadata = {**loaded_doc.metadata, **metadata}
         chunks = chunker.split(loaded_doc.content, metadata=merged_metadata)
 
         # 4. Embed all chunks in a single batch API call
@@ -78,9 +84,9 @@ class IngestService:
         doc_id = uuid4()
         document = Document(
             id=doc_id,
-            source_uri=request.source_uri,
+            source_uri=source_uri,
             content_hash=new_hash,
-            title=request.title or loaded_doc.metadata.get("filename"),
+            title=title or loaded_doc.metadata.get("filename"),
             mime_type=loaded_doc.mime_type,
             doc_metadata=merged_metadata,
             app_name=self._app_name,
@@ -121,5 +127,5 @@ class IngestService:
             document_id=str(doc_id),
             chunks_created=len(chunks),
             skipped=False,
-            message=f"Ingested {len(chunks)} chunks from {request.source_uri}.",
+            message=f"Ingested {len(chunks)} chunks from {source_uri}.",
         )
