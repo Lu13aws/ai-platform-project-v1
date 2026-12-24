@@ -16,7 +16,7 @@ class SearchResult:
     chunk_id: UUID
     document_id: UUID
     content: str
-    score: float
+    score: float | None  # None for facts read from a table (no similarity involved)
     source_uri: str
     metadata: dict
     app_name: str | None = None  # which app the hit belongs to (useful for multi-app searches)

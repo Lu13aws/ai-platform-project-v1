@@ -18,3 +18,4 @@ A decision is never edited away: if it changes, a new ADR supersedes the old one
 | [0007](0007-isolated-corporate-stack.md) | Corporate prototype on a physically separate stack | Accepted |
 | [0008](0008-corp-db-on-demand.md) | Corporate database deleted between demos, restored from snapshot | Accepted |
 | [0009](0009-public-llm-daily-cap.md) | Hard daily cap on LLM calls from public endpoints | Accepted |
+| [0010](0010-ai-chat-reads-pipeline-tables.md) | AI Chat reads dated facts from the pipeline tables | Accepted |

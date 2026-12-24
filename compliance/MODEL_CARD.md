@@ -43,6 +43,16 @@ The platform uses AI models from two providers depending on the component.
 | Max input | Top-K chunks (default 5, at most 20) of about 800 tokens each plus question and prompt: roughly 4 000 tokens by default |
 | Output | Natural language answer with source citations |
 
+### LLM — AI Chat (Knowledge Platform)
+
+| Property | Value |
+|---|---|
+| Provider | OpenAI (primary) / Anthropic (configurable) |
+| Model | `gpt-6-luna` (`PLATFORM_CHAT_MODEL`), backup: the default model above |
+| Use | Chooses the data source for a question, then answers from it |
+| Input | Question plus dated rows from the radar, competitor, regulatory and token price tables (public information), or the top-K retrieved chunks |
+| Output | Natural language answer with source citations |
+
 ### LLM — Content Generation (LinkedIn Publisher)
 
 | Property | Value |

@@ -38,9 +38,11 @@ function SourcesPanel({ sources }: { sources: QueryResponse['sources'] }) {
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-xs font-mono text-slate-500">[{i + 1}]</span>
                 <span className="text-xs text-blue-400 truncate">{s.source_uri}</span>
-                <span className="text-xs text-slate-600 ml-auto shrink-0">
-                  {(s.score * 100).toFixed(0)}%
-                </span>
+                {s.score !== null && (
+                  <span className="text-xs text-slate-600 ml-auto shrink-0">
+                    {(s.score * 100).toFixed(0)}%
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500 line-clamp-2">{s.excerpt}</p>
             </div>

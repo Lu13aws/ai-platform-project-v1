@@ -20,6 +20,7 @@ from apps.knowledge_platform.api.schemas import (
     SkillsResponse,
     StatsResponse,
 )
+from apps.knowledge_platform.services.chat_service import ChatService
 from apps.knowledge_platform.services.linkedin_service import (
     edit_post,
     list_posts,
@@ -36,7 +37,6 @@ from apps.knowledge_platform.services.platform_service import (
     ingest_skill,
     record_heartbeat,
 )
-from apps.rag_demo.services.query_service import QueryService
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -83,7 +83,7 @@ async def query(
     session: AsyncSession = Depends(get_session),
 ) -> QueryResponse:
     await consume_public_query_quota()
-    service = QueryService(session, app_name=list(PUBLIC_QUERY_NAMESPACES))
+    service = ChatService(session, app_name=list(PUBLIC_QUERY_NAMESPACES))
     return await service.query(request)
 
 

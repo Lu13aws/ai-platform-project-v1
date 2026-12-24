@@ -28,7 +28,7 @@ def test_kp_query_route_searches_only_the_allow_list(monkeypatch):
                 answer="ok", sources=[], model="m", input_tokens=0, output_tokens=0
             )
 
-    monkeypatch.setattr(kp_routes, "QueryService", _FakeService)
+    monkeypatch.setattr(kp_routes, "ChatService", _FakeService)
     monkeypatch.setattr(kp_routes, "consume_public_query_quota", AsyncMock())
     app = FastAPI()
     register_quota_handler(app)

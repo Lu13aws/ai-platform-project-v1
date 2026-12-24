@@ -436,6 +436,14 @@ An existing entry's category follows its signals of the last 90 days (confidence
 
 Current setting (2026-09-26): one monthly AWS budget of 50 USD with e-mail alerts at 85 % and 100 % of actual spend and at 100 % of forecast spend. The real run rate is about 96 USD per month (August 2026 including tax), so this budget is already exceeded and needs re-basing. The LLM provider account has a separate 10 USD monthly hard limit.
 
+Replace the NAT gateway (about 39 USD/month) with a NAT instance (about 4 USD/month). Prepared, not yet
+applied; the steps and the trade-off are described in the script:
+
+```bash
+uv run python scripts/setup_nat_instance.py             # show the current state, change nothing
+uv run python scripts/setup_nat_instance.py --create    # then --switch, later --delete-gateway
+```
+
 Track: RDS storage, S3 storage, Lambda/ECS compute, LLM API usage, embedding API usage, API Gateway calls, CloudWatch logs.
 
 ---
@@ -1033,7 +1041,7 @@ The synthesis pipeline keeps its own alarm (see above). 7 alarms in total, insid
 **Completed:**
 - `ReportIndexerAgent` (`aiplatform/agents/report_indexer.py`) — new agent that downloads JSON reports from S3, converts them to readable text, and ingests them into the vector store via `ingest_skill`
 - **Auto-indexing** added as pipeline Phase 5 in all three pipelines (radar, competitor, regulatory) — runs automatically after each reporter phase, before the notifier
-- AI Chat can now answer questions about the latest reports without any manual indexing step
+- AI Chat can now answer questions about the latest reports without any manual indexing step (since December 2026 it reads news, ratings and prices from the pipeline tables, see [ADR 0010](docs/adr/0010-ai-chat-reads-pipeline-tables.md))
 - **Session isolation**: indexer manages its own `async with get_async_session()` — errors never corrupt the pipeline session
 - **Content-hash dedup** added to `ingest_skill` — prevents `UniqueViolationError` when identical report content appears under a new timestamped S3 key
 - **asyncpg warm-container fix**: all pipeline handlers now call `await engine.dispose()` in `try/finally` at the end of `_run_pipeline()` — prevents "Future attached to different loop" on Lambda warm-container reuse
