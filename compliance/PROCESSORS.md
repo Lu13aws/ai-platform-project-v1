@@ -30,7 +30,7 @@ ingested. The only personal data that may reach third-party processors is:
 | **Company** | OpenAI, L.L.C. |
 | **Address** | 3180 18th St, San Francisco, CA 94110, USA |
 | **Role** | Sub-processor (Art. 28 GDPR) |
-| **Services used** | Embeddings API (`text-embedding-3-small`), Chat Completions API (`gpt-4o-mini`, AI Chat: `gpt-6-luna`) |
+| **Services used** | Embeddings API (`text-embedding-3-small`), Chat Completions API (`gpt-6-luna`; new regulatory documents: `gpt-6.1-terra`) |
 | **Data sent** | Text chunks extracted from indexed documents; user questions submitted to the RAG system; for the AI Chat also rows with public radar signals, regulatory changes and token list prices |
 | **Data NOT sent** | Raw source documents; other database contents; user credentials; audit logs |
 | **Processing location** | USA (data may be processed outside EEA) |

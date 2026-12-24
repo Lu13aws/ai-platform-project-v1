@@ -153,7 +153,7 @@ These numbers predate the production verifier (7c) and are not comparable with l
 | Topic | State |
 |---|---|
 | Lambda | `ai-platform-synthesis-pipeline`, 2nd of every month 09:00 UTC, for the previous month; drafts only (`synthesis/drafts/`) |
-| Generator | `LLM_PROVIDER` (OpenAI `gpt-4o-mini`), one call |
+| Generator | `LLM_PROVIDER` (OpenAI `gpt-6-luna`), one call |
 | Verifier | Anthropic `claude-sonnet-5-5` (always the provider the generator does not use), one call; chosen over Haiku as the stricter checker, cost a few cents per month |
 | Limits | At most 5 LLM calls per run (2 used), timeout 300 s |
 | Failure handling | If the verifier is unavailable or fails, every insight is withheld and the run mail says so; nothing passes unchecked |

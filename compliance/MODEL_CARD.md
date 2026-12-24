@@ -27,9 +27,10 @@ The platform uses AI models from two providers depending on the component.
 | Property | Value |
 |---|---|
 | Provider | OpenAI (primary) / Anthropic (configurable) |
-| Model | `gpt-4o-mini` (default) |
+| Model | `gpt-6-luna` (default) |
 | Use | Signal classification (Adopt/Trial/Assess/Hold), sentiment, impact analysis |
 | Input | Extracted article text + classification prompt |
+| Exception | New manual regulatory documents: `gpt-6.1-terra` (`REGULATORY_NEW_DOCUMENT_MODEL`), a few per year |
 | Max input | ~4 000 tokens per classification call (design limit, not measured) |
 
 ### LLM — RAG Query (Public Demo + Corporate Prototype)
@@ -37,7 +38,7 @@ The platform uses AI models from two providers depending on the component.
 | Property | Value |
 |---|---|
 | Provider | OpenAI (primary) / Anthropic (configurable) |
-| Model | `gpt-4o-mini` (default) |
+| Model | `gpt-6-luna` (default) |
 | Use | Grounded question answering over retrieved chunks |
 | Input | Top-K retrieved chunks + user question |
 | Max input | Top-K chunks (default 5, at most 20) of about 800 tokens each plus question and prompt: roughly 4 000 tokens by default |
@@ -48,7 +49,7 @@ The platform uses AI models from two providers depending on the component.
 | Property | Value |
 |---|---|
 | Provider | OpenAI (primary) / Anthropic (configurable) |
-| Model | `gpt-6-luna` (`PLATFORM_CHAT_MODEL`), backup: the default model above |
+| Model | `gpt-6-luna` (`PLATFORM_CHAT_MODEL`) |
 | Use | Chooses the data source for a question, then answers from it |
 | Input | Question plus dated rows from the radar, competitor, regulatory and token price tables (public information), or the top-K retrieved chunks |
 | Output | Natural language answer with source citations |
@@ -58,7 +59,7 @@ The platform uses AI models from two providers depending on the component.
 | Property | Value |
 |---|---|
 | Provider | OpenAI |
-| Model | `gpt-4o-mini` |
+| Model | `gpt-6-luna` |
 | Use | LinkedIn post drafts from platform signals |
 | Human review | All drafts require manual approval before publication |
 
@@ -66,7 +67,7 @@ The platform uses AI models from two providers depending on the component.
 
 | Property | Value |
 |---|---|
-| Generator | OpenAI `gpt-4o-mini` (the configured `LLM_PROVIDER`) |
+| Generator | OpenAI `gpt-6-luna` (the configured `LLM_PROVIDER`) |
 | Verifier | Anthropic `claude-sonnet-5-5`, always the other provider than the generator |
 | Use | Generator proposes cross-domain insights from the monthly digest; the verifier checks each against its cited records |
 | Input | Monthly digest records referenced by short IDs; no full documents |

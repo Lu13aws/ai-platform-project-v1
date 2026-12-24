@@ -48,7 +48,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True, help="output folder")
     parser.add_argument("--synthesize", action="store_true", help="also run the SynthesisAgent (LLM calls)")
     parser.add_argument("--verifier", metavar="PROVIDER:MODEL",
-                        help="local evaluation only: verifier stand-in, e.g. openai:gpt-4o. The pipeline "
+                        help="local evaluation only: verifier stand-in, e.g. openai:gpt-6.1-terra. The pipeline "
                              "always verifies on the other provider; the report names the one used.")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

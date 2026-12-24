@@ -29,7 +29,7 @@ dependencies = [
     # `uv lock --upgrade` shouldn't silently jump these past the currently
     # reviewed major.minor. python-docx and defusedxml aren't on that
     # untrusted-input path in the same way, so they stay >=.
-    "pypdf>=6.21.4,<7",
+    "pypdf>=7.4.2,<8",
     "python-docx>=1.1.0",
     "beautifulsoup4~=4.15.0",
     "lxml~=6.1.1",
@@ -51,6 +51,12 @@ dependencies = [
 
 [project.scripts]
 rag-demo = "apps.rag_demo.cli:main"
+
+[tool.uv]
+# orjson (via langchain-text-splitters > langchain-core > langsmith) has open memory-safety holes
+# without a fixed release (GHSA-x24x-6cph-g679 and others). Nothing here calls it, so it is not
+# installed. Remove this line once a fixed version is out.
+override-dependencies = ["orjson ; python_version < '0'"]
 
 [build-system]
 requires = ["hatchling"]

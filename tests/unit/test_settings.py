@@ -71,3 +71,19 @@ def test_real_database_url_allowed_in_production():
         database_url="postgresql+asyncpg://real_user:real_pass@prod-host:5432/aiplatform",
     )
     assert s.is_production is True
+
+
+def test_retired_openai_models_from_the_environment_are_replaced(monkeypatch):
+    monkeypatch.setenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("REGULATORY_NEW_DOCUMENT_MODEL", "gpt-4o")
+    s = Settings()
+    assert s.openai_chat_model == "gpt-6-luna"
+    assert s.regulatory_new_document_model == "gpt-6.1-terra"
+
+
+def test_other_openai_models_stay_as_configured(monkeypatch):
+    monkeypatch.setenv("OPENAI_CHAT_MODEL", "gpt-6-sol")
+    monkeypatch.setenv("REGULATORY_NEW_DOCUMENT_MODEL", "")
+    s = Settings()
+    assert s.openai_chat_model == "gpt-6-sol"
+    assert s.regulatory_new_document_model == ""

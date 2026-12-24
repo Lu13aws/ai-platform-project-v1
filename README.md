@@ -168,7 +168,7 @@ Client (bridging-data.com / CLI)
 | Vector storage | PostgreSQL 16 + pgvector (HNSW index) |
 | Document storage | Amazon S3 |
 | Embeddings | OpenAI text-embedding-3-small |
-| LLM (chat) | OpenAI gpt-4o-mini / Anthropic Claude (swappable) |
+| LLM (chat) | OpenAI gpt-6-luna / Anthropic Claude (swappable) |
 | Chunking | langchain-text-splitters RecursiveCharacterTextSplitter |
 | Document loaders | pdfplumber (PDF), python-docx, beautifulsoup4, lxml, openpyxl — 18 formats: PDF, DOCX, TXT, MD, HTML, CSV, JSON, XLSX, PY, TS, JS, SQL, YAML, TOML, SH, TF |
 | Infrastructure | AWS Lambda (container images), RDS, API Gateway, CloudFront, EventBridge, SNS |
@@ -199,7 +199,7 @@ User Question
 → pgvector Cosine Similarity Search (HNSW index, top-k chunks)
 → Context Builder (chunks + source labels)
 → LLM Prompt (system prompt + context + question)
-→ OpenAI gpt-4o-mini / Anthropic Claude
+→ OpenAI gpt-6-luna / Anthropic Claude
 → Grounded Answer + Source References
 → FastAPI JSON Response
 → Portfolio Widget (bridging-data.com/ai-demo)
@@ -455,7 +455,7 @@ Track: RDS storage, S3 storage, Lambda/ECS compute, LLM API usage, embedding API
 - **LLM cap:** `MAX_LLM_CALLS_PER_RUN=100` per run
 - **Embedding cap:** `MAX_EMBEDDING_CALLS_PER_RUN=1000` per run
 - **Retention:** Raw articles and raw pages 30 days, embeddings kept until source changes, logs 30 days (configured on all CloudWatch log groups)
-- **Model selection:** `gpt-4o-mini` (chat) + `text-embedding-3-small` (embeddings) for cost efficiency
+- **Model selection:** `gpt-6-luna` (chat) + `text-embedding-3-small` (embeddings) for cost efficiency
 
 ---
 
@@ -798,7 +798,7 @@ The synthesis runs on the **2nd of every month at 09:00 UTC** for the previous m
 ```
 1. Digest     — LLM-free: new radar entries, confirmed category moves, competitor signals per company
                 (generic names, "pricing page updated" and duplicates excluded) → S3 synthesis/digest/
-2. Generator  — one LLM call (LLM_PROVIDER, gpt-4o-mini) proposes at most a few insights; it sees
+2. Generator  — one LLM call (LLM_PROVIDER, gpt-6-luna) proposes at most a few insights; it sees
                 only short record IDs (R1, C1, ...) for companies present in both radars
 3. Rules      — deterministic: cited IDs exist, same company, both radars cited, within the month,
                 shared topic (product family names like "Claude" or "Gemini" are not enough),
@@ -929,7 +929,7 @@ The synthesis pipeline keeps its own alarm (see above). 7 alarms in total, insid
 
 **Compliance documentation layer (`/compliance`):**
 - 8 Markdown documents created — all committed to git, all RAG-indexed into the Knowledge Platform
-- `MODEL_CARD.md` — models used (OpenAI text-embedding-3-small, gpt-4o-mini; Anthropic configurable), limitations, disclaimers
+- `MODEL_CARD.md` — models used (OpenAI text-embedding-3-small, gpt-6-luna; Anthropic configurable), limitations, disclaimers
 - `ROPA.md` — GDPR Art. 30 Record of Processing Activities for all 7 processing activities
 - `PROCESSORS.md` — OpenAI, Anthropic, AWS, LinkedIn documented as Art. 28 sub-processors with data flows + SCCs
 - `ACCEPTABLE_USE_POLICY.md` — permitted uses, prohibited uses, platform scope
