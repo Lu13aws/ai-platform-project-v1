@@ -27,6 +27,9 @@ load_json_secret_into_env(os.environ.get("APP_SECRETS_NAME", "ai-platform/app-se
 _DEFAULT_DATABASE_URL = "postgresql+asyncpg://aiplatform:aiplatform@localhost:5432/aiplatform"
 _DEFAULT_ALEMBIC_DATABASE_URL = "postgresql://aiplatform:aiplatform@localhost:5432/aiplatform"
 
+# OpenAI shuts these down on 2027-01-14 (developers.openai.com/api/docs/deprecations)
+_RETIRED_OPENAI_MODELS = {"gpt-4o-mini": "gpt-6-luna", "gpt-4o": "gpt-6.1-terra"}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -71,6 +74,12 @@ class Settings(BaseSettings):
             )
         return v
 
+    @field_validator("openai_chat_model", "platform_chat_model", "regulatory_new_document_model")
+    @classmethod
+    def replace_retired_openai_model(cls, v: str) -> str:
+        """The Lambda environments still name gpt-4o-mini; a code deploy cannot change them."""
+        return _RETIRED_OPENAI_MODELS.get(v, v)
+
     @model_validator(mode="after")
     def validate_no_default_credentials_in_production(self) -> "Settings":
         if self.is_production and self.database_url == _DEFAULT_DATABASE_URL:
@@ -90,12 +99,12 @@ class Settings(BaseSettings):
     # ── OpenAI ────────────────────────────────────────────────────────────────
 
     openai_api_key: SecretStr = Field(default=SecretStr(""))
-    openai_chat_model: str = "gpt-4o-mini"
+    openai_chat_model: str = "gpt-6-luna"
     # AI Chat of the knowledge platform (OpenAI only). Falls back to openai_chat_model if a call fails.
     platform_chat_model: str = "gpt-6-luna"
-    # New manual regulatory documents (a few per year, ~25k tokens each): gpt-4o-mini twice described
-    # the AI Omnibus' relaxed AI-literacy duty as a new obligation; gpt-4o got the direction right.
-    regulatory_new_document_model: str = "gpt-4o"
+    # New manual regulatory documents (a few per year, ~25k tokens each) get a stronger model: the small
+    # gpt-4o-mini twice described the AI Omnibus' relaxed AI-literacy duty as a new obligation.
+    regulatory_new_document_model: str = "gpt-6.1-terra"
     openai_embedding_model: str = "text-embedding-3-small"
     openai_embedding_dimensions: int = 1536
 

@@ -87,7 +87,7 @@ logging, MFA off, no privacy notice, no secret rotation, long-lived CI key).
 | # | Claim | Actual state | Verdict |
 |---|---|---|---|
 | 50 | Embedding model `text-embedding-3-small`, 1536 dimensions | Settings and Lambda environments match | ✅ |
-| 51 | Chat model `gpt-4o-mini`, OpenAI primary | All seven Lambdas with an LLM have `LLM_PROVIDER=openai`, `OPENAI_CHAT_MODEL=gpt-4o-mini` | ✅ |
+| 51 | Chat model `gpt-4o-mini`, OpenAI primary | All seven Lambdas with an LLM have `LLM_PROVIDER=openai`, `OPENAI_CHAT_MODEL=gpt-4o-mini`. Since 2026-12 the code replaces that value with `gpt-6-luna` (`aiplatform/settings.py`) | ✅ |
 | 52 | Chunks of at most 512 tokens | Default is 800 tokens with 100 overlap | ✏️ |
 | 53 | Max input about 8 000 tokens per query | Default is 5 chunks of about 800 tokens, roughly 4 000 tokens | ✏️ |
 | 54 | Max input about 4 000 tokens per classification call | Not measured | ❔ |
