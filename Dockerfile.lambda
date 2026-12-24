@@ -6,7 +6,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 WORKDIR /build
 COPY pyproject.toml uv.lock ./
 RUN uv export --frozen --no-dev --no-hashes > requirements.txt && \
-    pip install -r requirements.txt -t ${LAMBDA_TASK_ROOT} --quiet
+    pip install --no-deps -r requirements.txt -t ${LAMBDA_TASK_ROOT} --quiet
 
 # Copy application source
 WORKDIR ${LAMBDA_TASK_ROOT}
