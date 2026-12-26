@@ -42,6 +42,7 @@ def models_in_use() -> list[ModelInUse]:
         ModelInUse("AI Chat", settings.platform_chat_model if settings.llm_provider == "openai" else chat),
         ModelInUse("Demo chat on the website", chat),
         ModelInUse("Search (embeddings)", settings.openai_embedding_model),
+        ModelInUse("Consulting Accelerator", "gpt-6-luna"),
         ModelInUse("Radars, content and synthesis", "gpt-4o-mini"),
         ModelInUse("Corporate API (offline)", "gpt-4o-mini"),
     ]

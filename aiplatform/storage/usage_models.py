@@ -1,4 +1,4 @@
-"""Usage of the public AI endpoints: daily counters and one row of measurements per chat request.
+"""Usage of the AI endpoints: daily counters and one row of measurements per chat request or model call.
 
 Retention: usage_counters has one row per day (~365/year), no pruning needed.
 chat_request_metrics is deleted after 12 months by the CleanupAgent.
@@ -32,10 +32,10 @@ class ChatRequestMetric(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True, default=lambda: datetime.now(UTC)
     )
-    app: Mapped[str] = mapped_column(String(20), nullable=False)  # demo_chat | ai_chat
+    app: Mapped[str] = mapped_column(String(20), nullable=False)  # demo_chat | ai_chat | consulting
     status: Mapped[str] = mapped_column(String(20), nullable=False)  # answered | no_hits | error
     error_type: Mapped[str | None] = mapped_column(String(100))  # exception class, never its message
-    source: Mapped[str] = mapped_column(String(20), nullable=False)  # documents or a pipeline table
+    source: Mapped[str] = mapped_column(String(20), nullable=False)  # documents, a pipeline table or (consulting) the step
     model: Mapped[str | None] = mapped_column(String(100))  # model that answered, or was asked to
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     # Chat model only. The query embedding (a few tokens) is not counted.

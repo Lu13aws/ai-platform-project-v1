@@ -31,7 +31,8 @@ def _row(status="answered", **values) -> ChatRequestMetric:
 async def _monitoring(rows, days=30):
     session = MagicMock()
     session.scalars = AsyncMock(return_value=MagicMock(all=lambda: rows))
-    session.scalar = AsyncMock(return_value=NOW)
+    since = [(app, NOW) for app in {r.app for r in rows}]
+    session.execute = AsyncMock(return_value=MagicMock(tuples=lambda: MagicMock(all=lambda: since)))
     with patch.object(monitoring_service, "get_agent_statuses", AsyncMock(return_value=[])):
         result = await get_monitoring(session, days)
     return result, {k.id: k for k in result.kpis}
@@ -90,6 +91,32 @@ async def test_no_requests_at_all():
 async def test_requests_without_a_price_are_reported():
     _, kpis = await _monitoring([_row(model="gpt-9")])
     assert kpis["cost"].detail == "Requests without a known price are missing: 1"
+
+
+async def test_the_consulting_accelerator_is_shown_apart_from_the_chats():
+    def call(source, status="answered", **values):
+        return _row(status, app="consulting", source=source, hit_count=None, cited_count=None, **values)
+
+    calls = [
+        call("backlog", input_tokens=1_000_000, output_tokens=0, duration_ms=8000),
+        call("backlog", "error", input_tokens=0, output_tokens=0, duration_ms=30_000),
+        call("analysis", model="gpt-9"), call("new_step"),
+    ]
+    result, kpis = await _monitoring([_row() for _ in range(MIN_REQUESTS)] + calls)
+    assert (result.requests, kpis["cited"].value, kpis["errors"].value) == (MIN_REQUESTS, 1, 0)
+    assert (result.daily[-1].answered, result.model_usage[0].requests) == (MIN_REQUESTS, MIN_REQUESTS)
+    assert [s.step for s in result.consulting.steps] == ["Clarification: first analysis", "Backlog", "new_step"]
+    analysis, backlog, _ = result.consulting.steps
+    assert analysis.cost_usd is None  # no known price is not the same as free
+    assert (backlog.calls, backlog.errors, backlog.median_seconds) == (2, 1, 19)
+    assert backlog.cost_usd == pytest.approx(0.10)
+    assert (result.consulting.calls, result.consulting.measured_since) == (4, NOW)
+    assert result.consulting.cost_usd == pytest.approx(0.1002)
+
+
+async def test_the_consulting_accelerator_before_its_first_call():
+    result, _ = await _monitoring([_row()])
+    assert (result.consulting.calls, result.consulting.steps, result.consulting.measured_since) == (0, [], None)
 
 
 @pytest.mark.parametrize(("today", "expected"), [

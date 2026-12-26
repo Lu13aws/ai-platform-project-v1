@@ -95,7 +95,7 @@ function Table({ head, rows, numeric = [] }: { head: string[]; rows: React.React
 }
 
 function Report({ data }: { data: MonitoringResponse }) {
-  const { daily } = data
+  const { daily, consulting } = data
   const days = daily.map((d) => d.day)
   return (
     <>
@@ -104,7 +104,7 @@ function Report({ data }: { data: MonitoringResponse }) {
       </div>
 
       <Section
-        title="Usage"
+        title="Chat usage"
         note={data.measured_since
           ? `${data.requests.toLocaleString('en-CH')} requests in both chats. Measured since ${date(data.measured_since)}, days in UTC.`
           : 'No request has been measured yet.'}
@@ -152,6 +152,26 @@ function Report({ data }: { data: MonitoringResponse }) {
           </div>
         )}
       </Section>
+
+      {consulting && (
+        <Section
+          title="Consulting Accelerator"
+          note={consulting.measured_since
+            ? `${consulting.calls.toLocaleString('en-CH')} model calls, ${usd(consulting.cost_usd)} estimated. Measured since ${date(consulting.measured_since)}, not part of the figures above.`
+            : 'No model call has been measured yet.'}
+        >
+          {consulting.calls > 0 && (
+            <Table
+              head={['Step', 'Calls', 'Failed', 'Input tokens', 'Output tokens', 'Cost', 'Median time']}
+              numeric={['Calls', 'Failed', 'Input tokens', 'Output tokens', 'Cost', 'Median time']}
+              rows={consulting.steps.map((s) => [
+                s.step, s.calls, s.errors, s.input_tokens.toLocaleString('en-CH'), s.output_tokens.toLocaleString('en-CH'),
+                s.cost_usd === null ? 'No price known' : usd(s.cost_usd), `${s.median_seconds.toFixed(1)} s`,
+              ])}
+            />
+          )}
+        </Section>
+      )}
 
       <Section title="Models in use" note={`Shutdown dates checked with the provider on ${date(data.models_checked_on)}`}>
         <Table
