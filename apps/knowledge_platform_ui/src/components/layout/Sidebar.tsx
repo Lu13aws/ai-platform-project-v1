@@ -7,7 +7,7 @@ import {
   LayoutDashboard,
   MessageSquare,
   FileText,
-  Bot,
+  Activity,
   Cpu,
   Linkedin,
   LogOut,
@@ -19,7 +19,7 @@ const NAV_PUBLIC = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/chat',      label: 'AI Chat',   icon: MessageSquare   },
   { href: '/reports',   label: 'Reports',   icon: FileText        },
-  { href: '/agents',    label: 'Agents',    icon: Bot             },
+  { href: '/monitoring',label: 'Monitoring',icon: Activity        },
   { href: '/skills',    label: 'Skills Hub',icon: Cpu             },
 ]
 

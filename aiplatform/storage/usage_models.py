@@ -36,7 +36,7 @@ class ChatRequestMetric(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False)  # answered | no_hits | error
     error_type: Mapped[str | None] = mapped_column(String(100))  # exception class, never its message
     source: Mapped[str] = mapped_column(String(20), nullable=False)  # documents or a pipeline table
-    model: Mapped[str | None] = mapped_column(String(100))  # model that wrote the answer
+    model: Mapped[str | None] = mapped_column(String(100))  # model that answered, or was asked to
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     # Chat model only. The query embedding (a few tokens) is not counted.
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False)

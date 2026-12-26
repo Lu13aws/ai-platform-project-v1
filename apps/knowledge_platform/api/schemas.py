@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
 from apps.rag_demo.api.schemas import QueryRequest, QueryResponse, SourceReference  # re-export
 from pydantic import BaseModel, Field
@@ -52,6 +53,64 @@ class AgentStatus(BaseModel):
 
 
 class AgentsResponse(BaseModel):
+    agents: list[AgentStatus]
+
+
+KpiStatus = Literal["good", "warning", "critical", "none"]  # none: not enough data or not checked
+
+
+class Kpi(BaseModel):
+    id: str
+    label: str
+    value: float | None
+    unit: Literal["percent", "days", "seconds", "usd", "count"]
+    status: KpiStatus
+    target: str
+    detail: str = ""
+
+
+class DailyUsage(BaseModel):
+    day: date
+    answered: int = 0
+    no_hits: int = 0
+    errors: int = 0
+    tokens: int = 0
+    cost_usd: float = 0
+
+
+class ModelUsage(BaseModel):
+    model: str
+    requests: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float | None  # None: no price in the register
+
+
+class ModelStatus(BaseModel):
+    component: str
+    model: str
+    shutdown: date | None
+    days_left: int | None
+    checked: bool
+    status: KpiStatus
+
+
+class OpenPointItem(BaseModel):
+    title: str
+    due: date | None
+    note: str
+
+
+class MonitoringResponse(BaseModel):
+    days: int
+    measured_since: datetime | None
+    requests: int
+    kpis: list[Kpi]
+    daily: list[DailyUsage]
+    model_usage: list[ModelUsage]
+    models: list[ModelStatus]
+    models_checked_on: date
+    open_points: list[OpenPointItem]
     agents: list[AgentStatus]
 
 

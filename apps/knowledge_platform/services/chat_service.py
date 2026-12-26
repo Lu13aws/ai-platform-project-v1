@@ -113,6 +113,7 @@ def chat_provider() -> LLMProvider | _FallbackProvider:
 class ChatService(QueryService):
     async def query(self, request: QueryRequest) -> QueryResponse:
         provider = chat_provider()
+        self._metrics.model = provider.default_chat_model
         today = datetime.now(UTC).date().isoformat()
 
         planned = await provider.complete(

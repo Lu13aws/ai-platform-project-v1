@@ -79,6 +79,53 @@ export interface AgentsResponse {
   agents: AgentStatus[]
 }
 
+export type KpiStatus = 'good' | 'warning' | 'critical' | 'none'
+
+export interface Kpi {
+  id: string
+  label: string
+  value: number | null
+  unit: 'percent' | 'days' | 'seconds' | 'usd' | 'count'
+  status: KpiStatus
+  target: string
+  detail: string
+}
+
+export interface DailyUsage {
+  day: string
+  answered: number
+  no_hits: number
+  errors: number
+  tokens: number
+  cost_usd: number
+}
+
+export interface MonitoringResponse {
+  days: number
+  measured_since: string | null
+  requests: number
+  kpis: Kpi[]
+  daily: DailyUsage[]
+  model_usage: {
+    model: string
+    requests: number
+    input_tokens: number
+    output_tokens: number
+    cost_usd: number | null
+  }[]
+  models: {
+    component: string
+    model: string
+    shutdown: string | null
+    days_left: number | null
+    checked: boolean
+    status: KpiStatus
+  }[]
+  models_checked_on: string
+  open_points: { title: string; due: string | null; note: string }[]
+  agents: AgentStatus[]
+}
+
 export interface SkillItem {
   document_id: string
   title: string
@@ -114,6 +161,7 @@ export const api = {
   recent: () => get<RecentActivityResponse>('/api/v1/kp/recent'),
   reports: () => get<ReportsResponse>('/api/v1/kp/reports'),
   agents: () => get<AgentsResponse>('/api/v1/kp/agents'),
+  monitoring: (days: number) => get<MonitoringResponse>(`/api/v1/kp/monitoring?days=${days}`),
   skills: () => get<SkillsResponse>('/api/v1/kp/skills'),
   query: (question: string, top_k = 5) =>
     post<QueryResponse>('/api/v1/kp/query', { question, top_k }),
