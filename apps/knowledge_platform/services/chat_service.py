@@ -120,10 +120,13 @@ class ChatService(QueryService):
             system_prompt=_PLAN_PROMPT.format(today=today),
             max_tokens=250,
         )
+        self._metrics.record_tokens(planned.input_tokens, planned.output_tokens)
         plan = parse_plan(planned.content, request.question)
 
         results = await load_facts(self._session, plan)
-        if not results:
+        if results:
+            self._metrics.source = plan.source
+        else:
             results = await self._search(provider, plan.query, request.top_k)
 
         self._system_prompt = _ANSWER_PROMPT.format(today=today)

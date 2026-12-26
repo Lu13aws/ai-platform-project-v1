@@ -20,6 +20,7 @@ For the full Art. 30 legal record, see [ROPA.md](ROPA.md).
 | Corporate document embeddings | Deleted with parent document | Cascade delete (automatic) |
 | Audit logs (corporate prototype) | Target 12 months; no automated deletion | Admin on request |
 | LinkedIn draft posts | 12 months | CleanupAgent (automated, monthly) |
+| Chat measurements (time, duration, tokens, model, number of hits, error type; no question, no answer, no visitor data) | 12 months | CleanupAgent (automated, monthly) |
 | Platform agent heartbeats | Until next heartbeat overwrites | Automatic (self-replacing) |
 | User accounts (Cognito: e-mail address, group membership) | Until removed by the administrator | Admin |
 | CloudWatch logs (Lambda and other services) | 30 days (set on all log groups on 2026-09-26) | CloudWatch (automatic) |
