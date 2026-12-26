@@ -82,6 +82,7 @@ class QueryService:
 
     async def query(self, request: QueryRequest) -> QueryResponse:
         provider = get_llm_provider()
+        self._metrics.model = provider.default_chat_model
 
         # 1. Rewrite the question into an English search query
         search_query, language, rewrite_in, rewrite_out = await _search_query(provider, request.question)

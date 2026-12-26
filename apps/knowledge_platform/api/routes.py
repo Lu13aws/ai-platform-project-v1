@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from aiplatform.auth.cognito import require_admin
 from aiplatform.chat_metrics import AI_CHAT, measure_chat_request
@@ -13,6 +14,7 @@ from apps.knowledge_platform.api.schemas import (
     IngestSkillResponse,
     LinkedInPostItem,
     LinkedInPostsResponse,
+    MonitoringResponse,
     PublishPostResponse,
     QueryRequest,
     QueryResponse,
@@ -29,6 +31,7 @@ from apps.knowledge_platform.services.linkedin_service import (
     regenerate_post,
     reject_post,
 )
+from apps.knowledge_platform.services.monitoring_service import get_monitoring
 from apps.knowledge_platform.services.platform_service import (
     get_agent_statuses,
     get_all_reports,
@@ -70,6 +73,14 @@ async def reports(session: AsyncSession = Depends(get_session)) -> ReportsRespon
 async def agents(session: AsyncSession = Depends(get_session)) -> AgentsResponse:
     statuses = await get_agent_statuses(session)
     return AgentsResponse(agents=statuses)
+
+
+@router.get("/monitoring", response_model=MonitoringResponse)
+async def monitoring(
+    days: Literal["7", "30", "90"] = "30", session: AsyncSession = Depends(get_session)
+) -> MonitoringResponse:
+    """Totals only: the measurements hold no questions, answers or visitor data."""
+    return await get_monitoring(session, int(days))
 
 
 @router.get("/skills", response_model=SkillsResponse)
