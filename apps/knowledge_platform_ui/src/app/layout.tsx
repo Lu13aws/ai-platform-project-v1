@@ -1,19 +1,21 @@
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
+import { Exo_2, Montserrat } from 'next/font/google'
 import './globals.css'
 import AppShell from '@/components/layout/AppShell'
 
-const inter = Inter({ subsets: ['latin'] })
+// Downloaded at build time and served from our own domain, no request to Google.
+const displayFont = Montserrat({ subsets: ['latin'], variable: '--font-display' })
+const textFont = Exo_2({ subsets: ['latin'], variable: '--font-text' })
 
 export const metadata: Metadata = {
-  title: 'AI Knowledge Platform',
+  title: 'AI Knowledge Platform | bridging data',
   description: 'AI Knowledge Platform — platform.bridging-data.com',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
-      <body className={`${inter.className} bg-slate-950 text-slate-100 h-screen flex`}>
+    <html lang="en" className={`${displayFont.variable} ${textFont.variable}`}>
+      <body className="flex h-dvh flex-col bg-white font-sans text-ink antialiased md:flex-row">
         <AppShell>{children}</AppShell>
       </body>
     </html>

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, Eye, EyeOff } from 'lucide-react'
+import Logo from '@/components/brand/Logo'
 import { platformLogin, platformSignUp, platformConfirmSignUp } from '@/lib/platform-auth'
 
 type Step = 'login' | 'register' | 'verify'
@@ -63,7 +64,7 @@ export default function LoginPage() {
   const emailPwFields = (
     <>
       <div>
-        <label className="block text-xs text-slate-500 mb-1.5">Email</label>
+        <label className="mb-1.5 block font-semibold">Email</label>
         <input
           type="email"
           value={email}
@@ -71,11 +72,11 @@ export default function LoginPage() {
           placeholder="you@company.com"
           required
           disabled={loading}
-          className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-600 transition-colors"
+          className="field"
         />
       </div>
       <div>
-        <label className="block text-xs text-slate-500 mb-1.5">Password</label>
+        <label className="mb-1.5 block font-semibold">Password</label>
         <div className="relative">
           <input
             type={showPw ? 'text' : 'password'}
@@ -84,11 +85,11 @@ export default function LoginPage() {
             placeholder="••••••••"
             required
             disabled={loading}
-            className="w-full px-3 py-2.5 pr-10 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-600 transition-colors"
+            className="field pr-10"
           />
           <button type="button" onClick={() => setShowPw(!showPw)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300">
-            {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-ink/70 hover:text-ink">
+            {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
           </button>
         </div>
       </div>
@@ -96,32 +97,32 @@ export default function LoginPage() {
   )
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
+    <div className="min-h-dvh flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
 
         {/* Branding */}
-        <div className="mb-8 text-center">
-          <p className="text-xs font-semibold tracking-widest text-slate-500 uppercase mb-1">
-            AI Knowledge Platform
-          </p>
-          <h1 className="text-2xl font-semibold text-slate-100">
+        <div className="mb-8">
+          <Logo className="text-[1.3rem]" />
+          <p className="mt-12 font-display font-semibold">AI Knowledge Platform</p>
+          <h1 className="display mt-2 text-4xl">
             {step === 'login' && 'Sign in'}
             {step === 'register' && 'Create account'}
             {step === 'verify' && 'Verify your email'}
           </h1>
+          <span className="lead-line mt-5" aria-hidden="true" />
           {step === 'login' && (
-            <p className="text-sm text-slate-500 mt-2">
+            <p className="mt-5 text-ink/75">
               Access technology radar, competitor intelligence, and AI chat.
             </p>
           )}
           {step === 'register' && (
-            <p className="text-sm text-slate-500 mt-2">
+            <p className="mt-5 text-ink/75">
               Free access. A verification code will be sent to your email.
             </p>
           )}
           {step === 'verify' && (
-            <p className="text-sm text-slate-500 mt-2">
-              Enter the code sent to <span className="text-slate-300">{email}</span>
+            <p className="mt-5 text-ink/75">
+              Enter the code sent to <span >{email}</span>
             </p>
           )}
         </div>
@@ -132,11 +133,11 @@ export default function LoginPage() {
             {emailPwFields}
             {error && <ErrorBox msg={error} />}
             <button type="submit" disabled={loading || !email || !password}
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2">
+              className="btn-solid w-full py-3">
               {loading && <Loader2 size={14} className="animate-spin" />}
               {loading ? 'Signing in…' : 'Sign in'}
             </button>
-            <p className="text-xs text-center text-slate-500 pt-1">
+            <p className="pt-1 text-sm text-ink/70">
               Accounts are created by the platform owner; self-registration is closed.
             </p>
           </form>
@@ -146,19 +147,19 @@ export default function LoginPage() {
         {step === 'register' && (
           <form onSubmit={handleRegister} className="space-y-4">
             {emailPwFields}
-            <p className="text-xs text-slate-600">
+            <p className="text-sm text-ink/70">
               Min. 8 characters, must include uppercase, lowercase, and a number.
             </p>
             {error && <ErrorBox msg={error} />}
             <button type="submit" disabled={loading || !email || !password}
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2">
+              className="btn-solid w-full py-3">
               {loading && <Loader2 size={14} className="animate-spin" />}
               {loading ? 'Creating account…' : 'Create account'}
             </button>
-            <p className="text-xs text-center text-slate-500 pt-1">
+            <p className="pt-1 text-sm text-ink/70">
               Already have an account?{' '}
               <button type="button" onClick={() => { setStep('login'); clearError() }}
-                className="text-blue-400 hover:text-blue-300 underline">
+                className="text-data hover:text-ink underline">
                 Sign in
               </button>
             </p>
@@ -169,7 +170,7 @@ export default function LoginPage() {
         {step === 'verify' && (
           <form onSubmit={handleVerify} className="space-y-4">
             <div>
-              <label className="block text-xs text-slate-500 mb-1.5">Verification code</label>
+              <label className="mb-1.5 block font-semibold">Verification code</label>
               <input
                 type="text"
                 value={code}
@@ -178,12 +179,12 @@ export default function LoginPage() {
                 maxLength={6}
                 required
                 disabled={loading}
-                className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-600 transition-colors tracking-widest text-center"
+                className="field tracking-widest text-center"
               />
             </div>
             {error && <ErrorBox msg={error} />}
             <button type="submit" disabled={loading || code.length < 6}
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2">
+              className="btn-solid w-full py-3">
               {loading && <Loader2 size={14} className="animate-spin" />}
               {loading ? 'Verifying…' : 'Verify and sign in'}
             </button>
@@ -196,7 +197,7 @@ export default function LoginPage() {
 
 function ErrorBox({ msg }: { msg: string }) {
   return (
-    <p className="text-xs text-red-400 bg-red-950/30 border border-red-900/50 rounded px-3 py-2">
+    <p className="error-note">
       {msg}
     </p>
   )
