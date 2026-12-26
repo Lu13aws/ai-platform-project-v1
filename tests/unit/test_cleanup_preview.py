@@ -25,6 +25,7 @@ def test_every_retention_category_has_a_condition():
         "competitor_signals",
         "competitor_reports",
         "linkedin_posts",
+        "chat_request_metrics",
     }
 
 

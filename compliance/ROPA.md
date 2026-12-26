@@ -32,6 +32,7 @@
 | **Source** | Manually ingested public PDF/HTML documents |
 | **Recipients** | OpenAI (text embedding + LLM inference — see PROCESSORS.md) |
 | **Retention** | Kept until document is replaced or manually deleted |
+| **Usage measurements** | One row per chat request with technical values only (time, duration, tokens, model, number of hits and cited sources, error type). No question, no answer, no IP address or other visitor data. Deleted after 12 months (automated). The same applies to the AI Chat of the Knowledge Platform (activity 5) |
 | **Storage** | AWS RDS PostgreSQL `ai-platform-db-v2`, S3 (eu-central-1) |
 | **Encryption** | At rest (AES-256); in transit (TLS) |
 

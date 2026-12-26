@@ -3,6 +3,7 @@ pgvector cosine similarity search using SQLAlchemy async + raw SQL for vector op
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
@@ -20,6 +21,7 @@ class SearchResult:
     source_uri: str
     metadata: dict
     app_name: str | None = None  # which app the hit belongs to (useful for multi-app searches)
+    dated_at: datetime | None = None  # date of a fact read from a table; unknown for document chunks
 
 
 class VectorStore:

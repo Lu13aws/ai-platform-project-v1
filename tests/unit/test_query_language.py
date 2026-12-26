@@ -27,7 +27,7 @@ def _provider(*contents: str) -> MagicMock:
 
 
 def _hit():
-    return SimpleNamespace(chunk_id="c1", source_uri="test://nist", score=0.8,
+    return SimpleNamespace(chunk_id="c1", source_uri="test://nist", score=0.8, dated_at=None,
                            content="NIST is the National Institute of Standards and Technology.")
 
 

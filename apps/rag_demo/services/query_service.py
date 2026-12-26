@@ -8,6 +8,7 @@ query. The answer is given in the language of the question.
 
 import json
 
+from aiplatform.chat_metrics import ChatMetrics
 from aiplatform.llm import LLMProvider, Message, get_llm_provider
 from aiplatform.retrieval.embedder import Embedder
 from aiplatform.retrieval.public_source import public_source
@@ -71,17 +72,20 @@ class QueryService:
         app_name: str | list[str] | None = "rag_demo",
         system_prompt: str = _RAG_SYSTEM_PROMPT,
         similarity_threshold: float | None = None,
+        metrics: ChatMetrics | None = None,
     ) -> None:
         self._session = session
         self._app_name = app_name
         self._system_prompt = system_prompt
         self._similarity_threshold = similarity_threshold
+        self._metrics = metrics or ChatMetrics()  # callers without monitoring just drop it
 
     async def query(self, request: QueryRequest) -> QueryResponse:
         provider = get_llm_provider()
 
         # 1. Rewrite the question into an English search query
         search_query, language, rewrite_in, rewrite_out = await _search_query(provider, request.question)
+        self._metrics.record_tokens(rewrite_in, rewrite_out)
 
         # 2. Retrieve relevant chunks
         results = await self._search(provider, search_query, request.top_k)
@@ -106,6 +110,8 @@ class QueryService:
         rewrite_in: int,
         rewrite_out: int,
     ) -> QueryResponse:
+        self._metrics.record_hits(results)
+
         # 3. Short-circuit if nothing was found — don't waste a second LLM call
         if not results:
             return QueryResponse(
@@ -131,6 +137,8 @@ class QueryService:
             ),
         ]
         llm_response = await provider.complete(messages, system_prompt=self._system_prompt + _LANGUAGE_RULE)
+        self._metrics.record_tokens(llm_response.input_tokens, llm_response.output_tokens)
+        self._metrics.record_answer(llm_response.content, llm_response.model)
 
         # 6. Build source references (truncate excerpt to keep response lean)
         sources = [

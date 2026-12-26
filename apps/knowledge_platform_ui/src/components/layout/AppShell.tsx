@@ -36,7 +36,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   if (auth === undefined) {
     return (
       <div className="flex items-center justify-center w-full h-full">
-        <Loader2 size={20} className="animate-spin text-slate-500" />
+        <Loader2 size={20} className="animate-spin text-ink/60" />
       </div>
     )
   }
@@ -45,7 +45,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   if (!auth) {
     return (
       <div className="flex items-center justify-center w-full h-full">
-        <Loader2 size={20} className="animate-spin text-slate-500" />
+        <Loader2 size={20} className="animate-spin text-ink/60" />
       </div>
     )
   }
@@ -59,7 +59,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <Sidebar auth={auth} email={auth.email} onLogout={handleLogout} />
-      <main className="flex-1 overflow-y-auto bg-slate-950">
+      <main className="min-h-0 flex-1 overflow-y-auto">
         {children}
       </main>
     </>

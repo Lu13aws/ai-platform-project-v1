@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Loader2, RefreshCw, Send, Trash2, Copy, Check, Pencil, X, ExternalLink, Linkedin, ShieldOff } from 'lucide-react'
+import PageHeader from '@/components/layout/PageHeader'
 import { getPlatformAuth, isCorpAdmin, type PlatformAuth } from '@/lib/platform-auth'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? ''
@@ -38,12 +39,12 @@ async function apiFetch(path: string, auth: PlatformAuth, options?: RequestInit)
 
 function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
-    draft:     'bg-yellow-900/40 text-yellow-400 border-yellow-800',
-    published: 'bg-green-900/40 text-green-400 border-green-800',
-    rejected:  'bg-red-900/40 text-red-500 border-red-900',
+    draft:     'bg-amber-50 text-amber-800',
+    published: 'bg-green-50 text-green-800',
+    rejected:  'bg-red-50 text-red-800',
   }
   return (
-    <span className={`text-xs px-2 py-0.5 rounded border font-medium ${styles[status] ?? 'bg-slate-800 text-slate-400 border-slate-700'}`}>
+    <span className={`px-2 py-0.5 text-sm font-medium ${styles[status] ?? 'bg-paper text-ink/75'}`}>
       {status}
     </span>
   )
@@ -60,8 +61,8 @@ function CopyButton({ text }: { text: string }) {
   }
   return (
     <button onClick={copy} title="Copy to clipboard"
-      className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 border border-slate-700 hover:border-slate-500 rounded-md transition-colors">
-      {copied ? <Check size={12} className="text-green-400" /> : <Copy size={12} />}
+      className="btn-quiet">
+      {copied ? <Check size={14} className="text-green-800" /> : <Copy size={14} />}
       {copied ? 'Copied' : 'Copy'}
     </button>
   )
@@ -134,24 +135,24 @@ function PostCard({ post, auth, onUpdate, onRemove }: {
   const isPublished = post.status === 'published'
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+    <div className="panel p-5 sm:p-6 space-y-4">
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <StatusBadge status={post.status} />
-            <span className="text-xs text-slate-500 bg-slate-800 px-2 py-0.5 rounded">{post.domain}</span>
-            <span className="text-xs text-slate-500 bg-slate-800 px-2 py-0.5 rounded">{post.angle}</span>
+            <span className="tag">{post.domain}</span>
+            <span className="tag">{post.angle}</span>
           </div>
-          <p className="text-sm font-medium text-slate-200">{post.company}</p>
-          <p className="text-xs text-slate-600">
+          <p className="font-semibold">{post.company}</p>
+          <p className="text-sm text-ink/70">
             {new Date(post.created_at).toLocaleDateString('de-CH', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
           </p>
         </div>
         {isPublished && post.linkedin_post_url && (
           <a href={post.linkedin_post_url} target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-blue-400 border border-blue-800 hover:border-blue-600 rounded-md transition-colors shrink-0">
-            <ExternalLink size={11} /> View on LinkedIn
+            className="inline-flex shrink-0 items-center gap-1.5 text-sm text-data hover:text-ink">
+            <ExternalLink size={14} /> View on LinkedIn
           </a>
         )}
       </div>
@@ -163,29 +164,29 @@ function PostCard({ post, auth, onUpdate, onRemove }: {
             value={editContent}
             onChange={(e) => setEditContent(e.target.value)}
             rows={12}
-            className="w-full px-4 py-3 bg-slate-800 border border-blue-700 rounded-lg text-sm text-slate-200 resize-y focus:outline-none font-mono leading-relaxed"
+            className="field resize-y leading-relaxed"
           />
           <div className="flex gap-2">
             <button onClick={handleEdit} disabled={busy !== null}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 rounded-md text-xs font-medium transition-colors">
-              {busy === 'edit' ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+              className="btn-solid">
+              {busy === 'edit' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               Save
             </button>
             <button onClick={() => { setEditing(false); setEditContent(post.content) }}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-slate-400 border border-slate-700 hover:border-slate-500 rounded-md transition-colors">
-              <X size={11} /> Cancel
+              className="btn-quiet">
+              <X size={14} /> Cancel
             </button>
           </div>
         </div>
       ) : (
-        <pre className="whitespace-pre-wrap text-sm text-slate-300 leading-relaxed font-sans bg-slate-800/50 rounded-lg px-4 py-4 max-h-80 overflow-y-auto">
+        <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap bg-paper px-4 py-4 font-sans leading-relaxed">
           {post.content}
         </pre>
       )}
 
       {/* Error */}
       {error && (
-        <p className="text-xs text-red-400 bg-red-950/30 border border-red-900/50 rounded px-3 py-2">{error}</p>
+        <p className="error-note">{error}</p>
       )}
 
       {/* Actions */}
@@ -196,25 +197,25 @@ function PostCard({ post, auth, onUpdate, onRemove }: {
           {isDraft && (
             <>
               <button onClick={() => { setEditing(true); setEditContent(post.content) }}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 border border-slate-700 hover:border-slate-500 rounded-md transition-colors">
-                <Pencil size={12} /> Edit
+                className="btn-quiet">
+                <Pencil size={14} /> Edit
               </button>
 
               <button onClick={handleRegenerate} disabled={busy !== null}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 border border-slate-700 hover:border-slate-500 rounded-md transition-colors disabled:opacity-50">
-                {busy === 'regenerate' ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                className="btn-quiet">
+                {busy === 'regenerate' ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                 Regenerate
               </button>
 
               <button onClick={handlePublish} disabled={busy !== null}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-white bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 rounded-md transition-colors font-medium">
-                {busy === 'publish' ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
+                className="btn-solid">
+                {busy === 'publish' ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                 Publish
               </button>
 
               <button onClick={handleReject} disabled={busy !== null}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-red-400 hover:text-red-300 border border-red-900 hover:border-red-700 rounded-md transition-colors disabled:opacity-50">
-                {busy === 'reject' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                className="btn-danger">
+                {busy === 'reject' ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
                 Reject
               </button>
             </>
@@ -279,7 +280,7 @@ export default function LinkedInPage() {
   if (auth === undefined) {
     return (
       <div className="flex items-center justify-center h-full">
-        <Loader2 size={20} className="animate-spin text-slate-500" />
+        <Loader2 size={20} className="animate-spin text-ink/70" />
       </div>
     )
   }
@@ -287,7 +288,7 @@ export default function LinkedInPage() {
   // Not admin
   if (!auth) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-3 text-slate-600">
+      <div className="flex flex-col items-center justify-center h-full gap-3 text-ink/70">
         <ShieldOff size={32} />
         <p className="text-sm">Access restricted — admin only.</p>
       </div>
@@ -297,38 +298,32 @@ export default function LinkedInPage() {
   const draftCount = posts.filter((p) => p.status === 'draft').length
 
   return (
-    <div className="max-w-3xl mx-auto px-8 py-8">
+    <div className="max-w-3xl p-5 sm:p-8">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <Linkedin size={22} className="text-blue-500" />
-          <div>
-            <h1 className="text-xl font-semibold text-slate-100">LinkedIn Review</h1>
-            <p className="text-xs text-slate-500 mt-0.5">Review AI-generated posts before publishing</p>
-          </div>
-        </div>
+      <div className="flex items-start justify-between gap-4">
+        <PageHeader title="LinkedIn Review" text="Review AI-generated posts before publishing" />
         <button onClick={load} disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 border border-slate-700 hover:border-slate-500 rounded-md transition-colors disabled:opacity-50">
-          <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+          className="btn-quiet">
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           Refresh
         </button>
       </div>
 
       {/* Filter tabs */}
-      <div className="flex gap-1 mb-6 border-b border-slate-800">
+      <div className="flex gap-1 mb-6 border-b border-ink/15">
         {FILTERS.map(({ label, value }) => (
           <button
             key={value}
             onClick={() => setFilter(value)}
-            className={`px-4 py-2 text-xs font-medium transition-colors border-b-2 -mb-px ${
+            className={`-mb-px border-b-4 px-3 py-2 font-display text-sm font-semibold transition-colors sm:px-4 ${
               filter === value
-                ? 'text-blue-400 border-blue-500'
-                : 'text-slate-500 border-transparent hover:text-slate-300'
+                ? 'border-data text-data'
+                : 'border-transparent hover:text-data'
             }`}
           >
             {label}
             {value === 'draft' && draftCount > 0 && filter !== 'draft' && (
-              <span className="ml-1.5 px-1.5 py-0.5 bg-yellow-900/60 text-yellow-400 rounded text-[10px]">
+              <span className="ml-1.5 bg-paper px-1.5 py-0.5 text-xs">
                 {draftCount}
               </span>
             )}
@@ -339,16 +334,16 @@ export default function LinkedInPage() {
       {/* Content */}
       {loading ? (
         <div className="flex items-center justify-center py-16">
-          <Loader2 size={20} className="animate-spin text-slate-500" />
+          <Loader2 size={20} className="animate-spin text-ink/70" />
         </div>
       ) : error ? (
-        <p className="text-sm text-red-400 bg-red-950/30 border border-red-900/50 rounded px-4 py-3">{error}</p>
+        <p className="error-note">{error}</p>
       ) : posts.length === 0 ? (
-        <div className="text-center py-16 text-slate-600">
+        <div className="text-center py-16 text-ink/70">
           <Linkedin size={32} className="mx-auto mb-3 opacity-30" />
           <p className="text-sm">No {filter || ''} posts found.</p>
           {filter === 'draft' && (
-            <p className="text-xs mt-1">The Content Creator Lambda generates a new draft every Tuesday at 08:30 UTC.</p>
+            <p className="mt-1 text-sm">The Content Creator Lambda generates a new draft every Tuesday at 08:30 UTC.</p>
           )}
         </div>
       ) : (

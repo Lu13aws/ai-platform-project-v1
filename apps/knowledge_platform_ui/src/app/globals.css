@@ -2,27 +2,50 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  color-scheme: dark;
+@layer base {
+  :focus-visible {
+    outline: 2px solid theme('colors.data');
+    outline-offset: 2px;
+  }
 }
 
-body {
-  background-color: #0f172a;
-  color: #e2e8f0;
-}
-
-/* Scrollbar styling */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #1e293b;
-}
-::-webkit-scrollbar-thumb {
-  background: #475569;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #64748b;
+/* Brand guideline: Data Blue leads the eye to the next step, everything else is black on white
+   or off-white, with square edges. */
+@layer components {
+  .display {
+    @apply font-display font-extrabold leading-[1.05] tracking-[-0.025em];
+  }
+  .lead-line {
+    @apply block h-1 w-12 bg-data;
+  }
+  .panel {
+    @apply border border-ink/15 bg-white;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 font-display text-sm font-semibold transition-colors disabled:opacity-45;
+  }
+  .btn-solid {
+    @apply btn bg-data text-white enabled:hover:bg-ink;
+  }
+  .btn-quiet {
+    @apply btn border border-ink/30 enabled:hover:border-ink;
+  }
+  .btn-danger {
+    @apply btn border border-red-700/50 text-red-700 enabled:hover:border-red-700;
+  }
+  .field {
+    @apply w-full border border-ink/50 bg-white px-4 py-2.5 placeholder:text-ink/55 focus:border-data;
+  }
+  .tag {
+    @apply inline-flex items-center gap-1.5 bg-paper px-2 py-0.5 text-sm font-medium text-ink/85;
+  }
+  .error-note {
+    @apply border-l-4 border-red-700 bg-red-50 px-4 py-3 text-sm text-red-800;
+  }
+  .answer {
+    @apply prose max-w-none break-words text-ink prose-headings:font-display prose-headings:font-semibold prose-headings:text-ink prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-a:text-data prose-strong:text-ink prose-code:text-ink prose-th:text-ink prose-li:marker:text-ink/60 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0;
+  }
+  .answer table {
+    @apply block overflow-x-auto;
+  }
 }

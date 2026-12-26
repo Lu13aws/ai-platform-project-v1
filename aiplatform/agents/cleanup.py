@@ -12,6 +12,7 @@ Retention rules (from CLAUDE.md):
   competitor_signals          : 12 months (expires_at column set on insert)
   competitor_reports          : 12 months (generated_at < cutoff → delete S3 JSON/HTML + DB row)
   linkedin_posts              : 12 months (created_at < cutoff → delete DB row, no S3)
+  chat_request_metrics        : 12 months (created_at < cutoff → delete DB row, no S3)
 
 Runs monthly via EventBridge. Safe to re-run at any time.
 """
@@ -32,10 +33,12 @@ from aiplatform.storage.content_models import LinkedInPost
 from aiplatform.storage.radar_models import RadarEntryHistory, RadarReport, RawArticle
 from aiplatform.storage.regulatory_models import RegulatoryReport
 from aiplatform.storage.s3 import S3Client
+from aiplatform.storage.usage_models import ChatRequestMetric
 
 _REPORT_RETENTION_MONTHS = 24
 _COMPETITOR_REPORT_RETENTION_MONTHS = 12
 _LINKEDIN_POST_RETENTION_MONTHS = 12
+_CHAT_METRIC_RETENTION_MONTHS = 12
 
 
 def _cutoff(months: int) -> datetime:
@@ -63,6 +66,10 @@ def _conditions() -> dict:
             CompetitorReport.generated_at < _cutoff(_COMPETITOR_REPORT_RETENTION_MONTHS),
         ),
         "linkedin_posts": (LinkedInPost, LinkedInPost.created_at < _cutoff(_LINKEDIN_POST_RETENTION_MONTHS)),
+        "chat_request_metrics": (
+            ChatRequestMetric,
+            ChatRequestMetric.created_at < _cutoff(_CHAT_METRIC_RETENTION_MONTHS),
+        ),
     }
 
 
@@ -76,6 +83,7 @@ class CleanupResult:
     competitor_signals_deleted: int = 0
     competitor_reports_deleted: int = 0
     linkedin_posts_deleted: int = 0
+    chat_metrics_deleted: int = 0
     s3_objects_deleted: int = 0
     errors: list[str] = None  # type: ignore[assignment]
 
@@ -93,6 +101,7 @@ class CleanupResult:
             f"competitor_signals_deleted={self.competitor_signals_deleted} "
             f"competitor_reports_deleted={self.competitor_reports_deleted} "
             f"linkedin_posts_deleted={self.linkedin_posts_deleted} "
+            f"chat_metrics_deleted={self.chat_metrics_deleted} "
             f"s3_deleted={self.s3_objects_deleted} "
             f"errors={len(self.errors)}"
         )
@@ -117,6 +126,7 @@ class CleanupAgent:
         await self._delete_expired_competitor_signals(session, result)
         await self._delete_old_competitor_reports(session, result)
         await self._delete_old_linkedin_posts(session, result)
+        await self._delete_old_chat_metrics(session, result)
 
         return result
 
@@ -254,6 +264,14 @@ class CleanupAgent:
         db_result = await session.execute(stmt)
         result.linkedin_posts_deleted = db_result.rowcount
         print(f"  [cleanup] linkedin_posts deleted: {result.linkedin_posts_deleted}")
+
+    async def _delete_old_chat_metrics(self, session: AsyncSession, result: CleanupResult) -> None:
+        # The chat Lambda creates the table; this Lambda may be deployed first.
+        if not await session.scalar(text(f"SELECT to_regclass('{ChatRequestMetric.__tablename__}')")):
+            return
+        db_result = await session.execute(delete(ChatRequestMetric).where(_conditions()["chat_request_metrics"][1]))
+        result.chat_metrics_deleted = db_result.rowcount
+        print(f"  [cleanup] chat_request_metrics deleted: {result.chat_metrics_deleted}")
 
 
 def _derive_s3_keys(json_key: str) -> list[str]:

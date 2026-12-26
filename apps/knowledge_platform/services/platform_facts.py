@@ -40,10 +40,16 @@ class Plan:
         return datetime.combine(self.since, time.min, tzinfo=UTC) if self.since else None
 
 
-def _fact(content: str, source_uri: str, row_id: UUID | None = None) -> SearchResult:
+def _fact(content: str, source_uri: str, dated_at: datetime | None, row_id: UUID | None = None) -> SearchResult:
     fact_id = row_id or uuid4()
     return SearchResult(
-        chunk_id=fact_id, document_id=fact_id, content=content, score=None, source_uri=source_uri, metadata={}
+        chunk_id=fact_id,
+        document_id=fact_id,
+        content=content,
+        score=None,
+        source_uri=source_uri,
+        metadata={},
+        dated_at=dated_at,
     )
 
 
@@ -88,6 +94,7 @@ async def _news(session: AsyncSession, plan: Plan) -> list[SearchResult]:
             f"{s.signal_date:%Y-%m-%d} | {s.company_name} | {s.signal_type} | impact {s.impact_level}\n"
             f"{s.title}: {s.summary}",
             s.url or "table://competitor_signals",
+            s.signal_date,
             s.id,
         ))
         for s in await session.scalars(signals)
@@ -104,6 +111,7 @@ async def _news(session: AsyncSession, plan: Plan) -> list[SearchResult]:
                 f"{s.signal_date:%Y-%m-%d} | {s.vendor} | {s.technology_name} | Technology Radar signal: "
                 f"{s.category}\n{s.signal_text[:500]}",
                 "table://radar_signals",
+                s.signal_date,
                 s.id,
             ))
             for s in await session.scalars(tech.order_by(RadarSignal.signal_date.desc()).limit(10))
@@ -117,6 +125,7 @@ async def _news(session: AsyncSession, plan: Plan) -> list[SearchResult]:
                 f"Latest Competitor Radar report: {report.generated_at:%Y-%m-%d}, "
                 f"{report.signal_count} signals, {report.company_count} companies.",
                 f"report://{report.s3_key_json}",
+                report.generated_at,
                 report.id,
             ))
     return facts
@@ -145,10 +154,13 @@ async def _radar(session: AsyncSession, plan: Plan) -> list[SearchResult]:
             f"{sum(counts.values())} technologies: "
             + ", ".join(f"{name} {counts.get(name, 0)}" for name in ("Adopt", "Trial", "Assess", "Hold")),
             "table://radar_entries",
+            report.generated_at,
         ))
     if plan.category:
         names = ", ".join(sorted(f"{e.technology_name} ({e.vendor})" for e in rows))
-        facts.append(_fact(f"{len(rows)} technologies on {plan.category}: {names}", "table://radar_entries"))
+        facts.append(_fact(
+            f"{len(rows)} technologies on {plan.category}: {names}", "table://radar_entries", rows[0].last_updated_at
+        ))
         details = rows[:5]
     elif plan.subjects:
         details = rows[:20]
@@ -162,6 +174,7 @@ async def _radar(session: AsyncSession, plan: Plan) -> list[SearchResult]:
             f"{e.last_updated_at:%Y-%m-%d} | {e.technology_name} ({e.vendor}): {e.category}{move}, "
             f"trend {e.trend}\n{e.summary[:400]}",
             "table://radar_entries",
+            e.last_updated_at,
             e.id,
         ))
     return facts
@@ -206,6 +219,7 @@ async def _prices(session: AsyncSession, plan: Plan) -> list[SearchResult]:
         f"Token list prices from the Token Price Radar (last new price recorded {report_date:%Y-%m-%d}, "
         "not every model on the market is tracked):\n" + "\n".join(lines),
         "table://token_price_snapshots",
+        report_date,
     )]
 
 
@@ -225,6 +239,7 @@ async def _regulatory(session: AsyncSession, plan: Plan) -> list[SearchResult]:
             f"{change.detected_at:%Y-%m-%d} | {name} | {change.category} | impact {change.impact_level}\n"
             f"{change.diff_summary}",
             url,
+            change.detected_at,
             change.id,
         )
         for change, name, url in rows
@@ -235,6 +250,7 @@ async def _regulatory(session: AsyncSession, plan: Plan) -> list[SearchResult]:
             f"Latest Regulatory Radar report: {report.generated_at:%Y-%m-%d}, "
             f"{report.change_count} changes in {report.source_count} monitored sources.",
             "table://regulatory_reports",
+            report.generated_at,
             report.id,
         ))
     return facts

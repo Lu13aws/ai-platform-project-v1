@@ -1,6 +1,7 @@
 import uuid
 
 from aiplatform.auth.cognito import require_admin
+from aiplatform.chat_metrics import AI_CHAT, measure_chat_request
 from aiplatform.quota import consume_public_query_quota
 from aiplatform.storage.database import get_session
 from apps.knowledge_platform.api.schemas import (
@@ -83,8 +84,9 @@ async def query(
     session: AsyncSession = Depends(get_session),
 ) -> QueryResponse:
     await consume_public_query_quota()
-    service = ChatService(session, app_name=list(PUBLIC_QUERY_NAMESPACES))
-    return await service.query(request)
+    async with measure_chat_request(AI_CHAT) as metrics:
+        service = ChatService(session, app_name=list(PUBLIC_QUERY_NAMESPACES), metrics=metrics)
+        return await service.query(request)
 
 
 @router.post(

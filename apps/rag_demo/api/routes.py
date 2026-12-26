@@ -1,4 +1,5 @@
 from aiplatform.auth.cognito import require_admin
+from aiplatform.chat_metrics import DEMO_CHAT, measure_chat_request
 from aiplatform.quota import consume_public_query_quota
 from aiplatform.retrieval.embedder import CostLimitExceeded
 from aiplatform.storage.database import get_session
@@ -40,7 +41,8 @@ async def query_documents(
     """Answer a question using retrieved context and the configured LLM."""
     await consume_public_query_quota()
     try:
-        return await QueryService(session).query(request)
+        async with measure_chat_request(DEMO_CHAT) as metrics:
+            return await QueryService(session, metrics=metrics).query(request)
     except CostLimitExceeded as exc:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
     except ValueError as exc:
