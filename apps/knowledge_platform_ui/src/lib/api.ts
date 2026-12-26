@@ -113,6 +113,21 @@ export interface MonitoringResponse {
     output_tokens: number
     cost_usd: number | null
   }[]
+  /** Missing until the API is deployed: the UI goes live on its own. */
+  consulting?: {
+    measured_since: string | null
+    calls: number
+    cost_usd: number
+    steps: {
+      step: string
+      calls: number
+      errors: number
+      input_tokens: number
+      output_tokens: number
+      cost_usd: number | null
+      median_seconds: number
+    }[]
+  }
   models: {
     component: string
     model: string

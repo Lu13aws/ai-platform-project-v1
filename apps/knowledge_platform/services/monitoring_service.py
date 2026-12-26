@@ -6,8 +6,10 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from statistics import median
 
+from aiplatform.chat_metrics import AI_CHAT, DEMO_CHAT
 from aiplatform.storage.usage_models import ChatRequestMetric
 from apps.knowledge_platform.api.schemas import (
+    ConsultingUsage,
     DailyUsage,
     Kpi,
     KpiStatus,
@@ -15,6 +17,7 @@ from apps.knowledge_platform.api.schemas import (
     ModelUsage,
     MonitoringResponse,
     OpenPointItem,
+    StepUsage,
 )
 from apps.knowledge_platform.services import governance
 from apps.knowledge_platform.services.platform_service import get_agent_statuses
@@ -25,6 +28,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 MIN_REQUESTS = 20
 # OpenAI stops at 10 USD per month for the whole platform; the chats may use half of it.
 CHAT_BUDGET_USD_PER_30_DAYS = 5.0
+CHATS = (DEMO_CHAT, AI_CHAT)
+# Written by the repository ai-consulting-accelerator-project (services/usage.py), one row per model call.
+CONSULTING = "consulting"
+CONSULTING_STEPS = {  # in the order of the flow
+    "analysis": "Clarification: first analysis",
+    "questions": "Clarification: open questions",
+    "refinement": "Clarification: updated analysis",
+    "business_case": "Clarification: business case",
+    "backlog": "Backlog",
+    "ticket_comparison": "Comparison with open tickets",
+    "framework_question": "Method question",
+    "other": "Other tools",
+}
 _DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 
 
@@ -174,21 +190,53 @@ def _model_usage(rows: Sequence[ChatRequestMetric]) -> list[ModelUsage]:
     return sorted(usage, key=lambda u: u.requests, reverse=True)
 
 
+def _consulting_steps(rows: Sequence[ChatRequestMetric]) -> list[StepUsage]:
+    groups: dict[str, list[ChatRequestMetric]] = defaultdict(list)
+    for r in rows:
+        groups[r.source].append(r)
+    order = list(CONSULTING_STEPS)
+    steps = []
+    for step in sorted(groups, key=lambda s: order.index(s) if s in order else len(order)):
+        group = groups[step]
+        # A failed call used no tokens that we know of, so it needs no price.
+        costs = [cost_usd(r.model, r.input_tokens, r.output_tokens) for r in group if r.status != "error"]
+        steps.append(StepUsage(
+            step=CONSULTING_STEPS.get(step, step), calls=len(group),
+            errors=sum(1 for r in group if r.status == "error"),
+            input_tokens=sum(r.input_tokens for r in group), output_tokens=sum(r.output_tokens for r in group),
+            cost_usd=None if None in costs else sum(costs),
+            median_seconds=median(r.duration_ms for r in group) / 1000,
+        ))
+    return steps
+
+
 async def get_monitoring(session: AsyncSession, days: int) -> MonitoringResponse:
-    """The last `days` UTC days including today. At most 150 requests a day (public daily limit)."""
+    """The last `days` UTC days including today. At most 150 chat requests a day (public daily limit);
+    the Consulting Accelerator has one user."""
     today = datetime.now(UTC).date()
     first = today - timedelta(days=days - 1)
-    rows = (await session.scalars(
+    measured = (await session.scalars(
         select(ChatRequestMetric).where(ChatRequestMetric.created_at >= datetime.combine(first, time.min, tzinfo=UTC))
     )).all()
+    # Anything but the chats would distort their traffic lights.
+    rows = [r for r in measured if r.app in CHATS]
+    consulting = [r for r in measured if r.app == CONSULTING]
+    first_measured = dict((await session.execute(
+        select(ChatRequestMetric.app, func.min(ChatRequestMetric.created_at)).group_by(ChatRequestMetric.app)
+    )).tuples().all())
     models = _model_statuses(today)
     return MonitoringResponse(
         days=days,
-        measured_since=await session.scalar(select(func.min(ChatRequestMetric.created_at))),
+        measured_since=min((first_measured[app] for app in CHATS if app in first_measured), default=None),
         requests=len(rows),
         kpis=[_quality_kpi(today), *_chat_kpis(rows, days), _model_kpi(models)],
         daily=_daily(rows, first, today),
         model_usage=_model_usage(rows),
+        consulting=ConsultingUsage(
+            measured_since=first_measured.get(CONSULTING), calls=len(consulting),
+            cost_usd=sum(cost_usd(r.model, r.input_tokens, r.output_tokens) or 0 for r in consulting),
+            steps=_consulting_steps(consulting),
+        ),
         models=models,
         models_checked_on=governance.MODEL_FACTS_CHECKED_ON,
         open_points=[OpenPointItem(title=p.title, due=p.due, note=p.note) for p in governance.OPEN_POINTS],

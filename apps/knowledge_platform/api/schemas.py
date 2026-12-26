@@ -101,6 +101,25 @@ class OpenPointItem(BaseModel):
     note: str
 
 
+class StepUsage(BaseModel):
+    step: str
+    calls: int
+    errors: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float | None  # None: at least one call used a model without a price in the register
+    median_seconds: float
+
+
+class ConsultingUsage(BaseModel):
+    """Model calls of the AI Consulting Accelerator. Kept apart from the chats and without traffic lights."""
+
+    measured_since: datetime | None
+    calls: int
+    cost_usd: float  # calls without a known price are missing
+    steps: list[StepUsage]
+
+
 class MonitoringResponse(BaseModel):
     days: int
     measured_since: datetime | None
@@ -108,6 +127,7 @@ class MonitoringResponse(BaseModel):
     kpis: list[Kpi]
     daily: list[DailyUsage]
     model_usage: list[ModelUsage]
+    consulting: ConsultingUsage
     models: list[ModelStatus]
     models_checked_on: date
     open_points: list[OpenPointItem]
