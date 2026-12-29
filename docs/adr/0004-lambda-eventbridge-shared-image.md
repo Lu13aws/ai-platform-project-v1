@@ -21,5 +21,6 @@ and each function selects its handler with an `ImageConfig.Command` override.
 - Every deploy rebuilds and updates all functions. Images are pushed with a timestamp tag and
   deployed by digest to avoid ECR layer deduplication issues.
 - Runs are capped at the 15-minute Lambda limit, which also acts as a cost guard.
-- Lambdas in the private VPC need a NAT gateway for outbound calls, which is now the largest fixed cost
-  (about 39 USD/month). Revisit if that cost matters more than the isolation it buys.
+- Lambdas in the private VPC need a NAT for outbound calls. Until 2026-12 this was a NAT gateway, the largest
+  fixed cost (about 39 USD/month). Since 2026-12-22 it is a NAT instance (t4g.nano, about 4 USD/month):
+  a single machine without failover, watched by an alarm (`scripts/setup_nat_instance.py`).

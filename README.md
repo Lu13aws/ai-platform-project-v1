@@ -112,7 +112,7 @@ ai-platform-project-v1/
 Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764693802091345&cot=14
 
 - One AWS account, region eu-central-1; only the ACM certificate for CloudFront lives in us-east-1
-- All nine Lambda functions run in the private subnets of `ai-platform-vpc` with one security group; outbound traffic (LLM APIs, sources, LinkedIn) leaves through a NAT gateway
+- All nine Lambda functions run in the private subnets of `ai-platform-vpc` with one security group; outbound traffic (LLM APIs, sources, LinkedIn) leaves through a NAT instance (t4g.nano, since 2026-12-22)
 - Both databases (`ai-platform-db-v2`, and `ai-platform-db-corp` when it is restored for a demo) have no public endpoint
 - The frontend is a static export on S3 behind CloudFront; login through the Cognito pool `ai-platform-public`, admin rights through the group `corp-admins`
 - All functions share one container image in ECR, each pinned to its own digest
@@ -436,12 +436,13 @@ An existing entry's category follows its signals of the last 90 days (confidence
 
 Current setting (2026-09-26): one monthly AWS budget of 50 USD with e-mail alerts at 85 % and 100 % of actual spend and at 100 % of forecast spend. The real run rate is about 96 USD per month (August 2026 including tax), so this budget is already exceeded and needs re-basing. The LLM provider account has a separate 10 USD monthly hard limit.
 
-Replace the NAT gateway (about 39 USD/month) with a NAT instance (about 4 USD/month). Prepared, not yet
-applied; the steps and the trade-off are described in the script:
+The NAT gateway (about 39 USD/month) was replaced by a NAT instance (about 4 USD/month) on 2026-12-22 and
+deleted on 2026-12-29, so the run rate above drops by about 34 USD per month before tax (list prices, not yet
+confirmed by a bill). The script shows the state and replaces a failed instance; the trade-off is described there:
 
 ```bash
 uv run python scripts/setup_nat_instance.py             # show the current state, change nothing
-uv run python scripts/setup_nat_instance.py --create    # then --switch, later --delete-gateway
+uv run python scripts/setup_nat_instance.py --create    # after terminating a failed instance, then --switch
 ```
 
 Track: RDS storage, S3 storage, Lambda/ECS compute, LLM API usage, embedding API usage, API Gateway calls, CloudWatch logs.

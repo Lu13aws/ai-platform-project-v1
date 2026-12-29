@@ -43,7 +43,7 @@ def models_in_use() -> list[ModelInUse]:
         ModelInUse("Demo chat on the website", chat),
         ModelInUse("Search (embeddings)", settings.openai_embedding_model),
         ModelInUse("Consulting Accelerator", "gpt-6-luna"),
-        ModelInUse("Radars, content and synthesis", "gpt-4o-mini"),
+        ModelInUse("Radars, content and synthesis", "gpt-6-luna"),
         ModelInUse("Corporate API (offline)", "gpt-4o-mini"),
     ]
 
@@ -69,7 +69,7 @@ class OpenPoint:
 
 
 OPEN_POINTS = [
-    OpenPoint("Move the radars, content and synthesis functions to gpt-6-luna", date(2027, 1, 11)),
+    OpenPoint("Check the first radar runs with gpt-6-luna", date(2027, 1, 4)),
     OpenPoint("Move the corporate API to gpt-6-luna", note="Before its next demo"),
     OpenPoint("One dependency alert is waiting for a fix", note="The affected function is not used"),
 ]
