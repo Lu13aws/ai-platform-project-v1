@@ -403,7 +403,7 @@ rag-demo query "What are the pillars of the AWS Well-Architected Framework?"
 **Run tests:**
 
 ```bash
-make test-unit          # 475 tests, no Docker required
+make test-unit          # 476 tests, no Docker required
 make test-integration   # requires make dev-up + make migrate
 ```
 
