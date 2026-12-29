@@ -8,7 +8,18 @@ Trade-off: one instance in one zone. While it is down, the Lambda functions reac
 not Secrets Manager, OpenAI, Anthropic or the radar sources. AWS moves it to healthy hardware by
 itself; an alarm reboots it when the operating system hangs and sends a mail.
 
-Four separate steps, so each can be checked before the next:
+Upkeep (the operating system of a NAT instance is ours to maintain, not AWS's):
+
+    python3 scripts/setup_nat_instance.py --check             # does outbound traffic work? may we replace?
+    python3 scripts/setup_nat_instance.py --refresh           # replace the instance by a patched one
+    python3 scripts/setup_nat_instance.py --monitor           # daily outbound check with a mail on failure
+
+--refresh starts a second instance from the newest Amazon Linux image, moves the route, tests, and only
+then terminates the old one; if the test fails, the route goes back. Open outbound connections break
+at the switch, so run it outside the pipeline times. .github/workflows/nat-instance.yml runs --check
+and --refresh with the role from scripts/setup_github_oidc.py. Planned once per quarter.
+
+The original move away from the gateway, in four separate steps:
 
     python3 scripts/setup_nat_instance.py                     # show the current state, change nothing
     python3 scripts/setup_nat_instance.py --create            # start the instance, traffic unchanged
@@ -23,17 +34,18 @@ to be pointed at it by hand. Savings start with --delete-gateway: until then bot
 Needs only Python and boto3, so it also runs in AWS CloudShell with an admin login. Re-running is
 safe: resources are found by their Name tag.
 
-The instance has no key pair and accepts traffic only from the Lambda security group. To replace it
-(broken, or a fresh operating system once or twice a year), terminate it and run --create and
---switch again; the functions have no internet for those few minutes.
+The instance has no key pair and accepts traffic only from the Lambda security group. If it is broken
+beyond repair, terminate it and run --create and --switch; until then the functions have no internet.
 """
 
 import argparse
+import contextlib
 import json
 import sys
 import time
 
 import boto3
+from botocore.exceptions import ClientError
 
 REGION = "eu-central-1"
 PROJECT = "ai-platform"
@@ -43,6 +55,9 @@ NAT_NAME = f"{PROJECT}-nat-instance"
 ALARM_NAME = f"{NAT_NAME}-unhealthy"
 TOPIC_NAME = "ai-platform-radar-notifications"
 TEST_FUNCTION = "ai-platform-rag-demo"
+CHECK_RULE = f"{PROJECT}-outbound-check"
+CHECK_SCHEDULE = "cron(30 4 * * ? *)"  # daily 04:30 UTC, before the first pipeline at 06:00
+CHECK_ALARM = f"{TEST_FUNCTION}-errors"
 READY_MARKER = "NAT-INSTANCE-READY"
 DEFAULT_ROUTE = "0.0.0.0/0"
 
@@ -115,7 +130,10 @@ def discover(ec2) -> dict:
         ])["Reservations"]
         for i in r["Instances"]
     ]
-    if len(gateways) > 1 or len(instances) > 1:
+    # Two instances: --refresh was interrupted. The one that carries the route is the live one.
+    target = default_target(route_table)
+    instances.sort(key=lambda i: instance_eni(i) != target)
+    if len(gateways) > 1 or len(instances) > 2 or (len(instances) == 2 and instance_eni(instances[0]) != target):
         raise SystemExit(f"ERROR: {len(gateways)} NAT gateways and {len(instances)} NAT instances. Nothing changed.")
     return {
         "vpc_id": vpc["VpcId"],
@@ -124,6 +142,7 @@ def discover(ec2) -> dict:
         "lambda_sg_id": lambda_sg["GroupId"],
         "gateway": gateways[0] if gateways else None,
         "instance": instances[0] if instances else None,
+        "spare": instances[1] if len(instances) == 2 else None,
     }
 
 
@@ -136,7 +155,12 @@ def default_target(route_table: dict) -> str:
 
 
 def instance_eni(instance: dict) -> str:
-    return instance["NetworkInterfaces"][0]["NetworkInterfaceId"]
+    interfaces = instance["NetworkInterfaces"]
+    return interfaces[0]["NetworkInterfaceId"] if interfaces else ""
+
+
+def instance_group(instance: dict) -> str:
+    return instance["NetworkInterfaces"][0]["Groups"][0]["GroupId"]
 
 
 def uses_instance(state: dict) -> bool:
@@ -150,6 +174,10 @@ def show(state: dict) -> None:
     print(f"  NAT gateway  : {gateway['NatGatewayId'] if gateway else 'none'}")
     print(f"  NAT instance : {instance['InstanceId'] + ' ' + instance['State']['Name'] if instance else 'none'}")
     print(f"  default route: {target}")
+    if instance and instance.get("LaunchTime"):
+        print(f"  started      : {instance['LaunchTime']:%Y-%m-%d}")
+    if state.get("spare"):
+        print(f"  left over    : {state['spare']['InstanceId']} (--refresh removes it)")
 
 
 def ensure_security_group(ec2, vpc_id: str, lambda_sg_id: str) -> str:
@@ -244,25 +272,39 @@ def create(session, state: dict) -> None:
         print(f"  [ok] instance exists: {instance_id}")
     else:
         sg_id = ensure_security_group(ec2, state["vpc_id"], state["lambda_sg_id"])
-        ami_id = session.client("ssm").get_parameter(Name=AMI_PARAMETER)["Parameter"]["Value"]
-        launched = ec2.run_instances(**launch_arguments(ami_id, state["subnet_id"], sg_id))
-        instance_id = launched["Instances"][0]["InstanceId"]
+        instance_id = launch(session, state["subnet_id"], sg_id)["InstanceId"]
         print(f"  [ok] instance started: {instance_id} ({INSTANCE_TYPE})")
-        ec2.get_waiter("instance_running").wait(InstanceIds=[instance_id])
+    set_alarm(session, instance_id)
+    prepare(ec2, instance_id)
+    print("  [ok] ready. Traffic is unchanged. Next: --switch")
+
+
+def newest_image(session) -> str:
+    return session.client("ssm").get_parameter(Name=AMI_PARAMETER)["Parameter"]["Value"]
+
+
+def launch(session, subnet_id: str, sg_id: str) -> dict:
+    launched = session.client("ec2").run_instances(**launch_arguments(newest_image(session), subnet_id, sg_id))
+    return launched["Instances"][0]
+
+
+def prepare(ec2, instance_id: str) -> None:
+    """Let the instance forward packets and wait until its own setup has finished."""
+    ec2.get_waiter("instance_running").wait(InstanceIds=[instance_id])
     # A NAT forwards packets that are not addressed to it; EC2 drops those by default.
     ec2.modify_instance_attribute(InstanceId=instance_id, SourceDestCheck={"Value": False})
-
-    topic_arn = find_topic(session.client("sns"))
-    session.client("cloudwatch").put_metric_alarm(**alarm_arguments(instance_id, topic_arn))
-    print(f"  [ok] alarm {ALARM_NAME}" + ("" if topic_arn else " (no mail: SNS topic not found)"))
-
     print("  waiting for the setup inside the instance (up to 10 minutes) ...")
     for _ in range(40):
         if is_ready(ec2, instance_id):
-            print("  [ok] ready. Traffic still uses the NAT gateway. Next: --switch")
             return
         time.sleep(15)
     raise SystemExit("ERROR: the instance did not report ready. Traffic is unchanged; do not switch.")
+
+
+def set_alarm(session, instance_id: str) -> None:
+    topic_arn = find_topic(session.client("sns"))
+    session.client("cloudwatch").put_metric_alarm(**alarm_arguments(instance_id, topic_arn))
+    print(f"  [ok] alarm {ALARM_NAME}" + ("" if topic_arn else " (no mail: SNS topic not found)"))
 
 
 def test_event() -> dict:
@@ -324,6 +366,110 @@ def switch(session, state: dict) -> None:
     print("  [ok] done." + (" Let the weekly pipelines run once, then: --delete-gateway" if gateway else ""))
 
 
+def refresh(session, state: dict) -> None:
+    """Replace the live instance by one from the newest image; the old one goes last."""
+    ec2, lmb, old = session.client("ec2"), session.client("lambda"), state["instance"]
+    if not uses_instance(state):
+        raise SystemExit("ERROR: traffic does not use a NAT instance. Nothing changed.")
+    if not outbound_works(lmb):
+        raise SystemExit("ERROR: the test already fails with the current instance. Nothing changed.")
+    if state["spare"]:
+        ec2.terminate_instances(InstanceIds=[state["spare"]["InstanceId"]])
+        print("  [ok] instance left over from an interrupted run terminated")
+
+    new = launch(session, state["subnet_id"], instance_group(old))
+    print("  [ok] new instance started from the newest image")
+    route = {"RouteTableId": state["route_table"]["RouteTableId"], "DestinationCidrBlock": DEFAULT_ROUTE}
+    works = switched = False
+    try:
+        prepare(ec2, new["InstanceId"])
+        switched = True  # set first: a failed call may still have moved the route
+        ec2.replace_route(**route, NetworkInterfaceId=instance_eni(new))
+        print("  [ok] route points to the new instance, testing ...")
+        time.sleep(15)
+        # Connections opened through the old instance break with the switch, so one retry is fair.
+        works = outbound_works(lmb) or outbound_works(lmb)
+    finally:
+        if not works:
+            if switched:
+                ec2.replace_route(**route, NetworkInterfaceId=instance_eni(old))
+            ec2.terminate_instances(InstanceIds=[new["InstanceId"]])
+            print("  [undo] the old instance stays in use, the new one is terminated")
+    if not works:
+        raise SystemExit("ERROR: no internet through the new instance.")
+    set_alarm(session, new["InstanceId"])  # before the old one goes: there is always a watched instance
+    ec2.terminate_instances(InstanceIds=[old["InstanceId"]])
+    print("  [ok] done, the old instance is terminated")
+
+
+def check(session, state: dict) -> None:
+    """Outbound test plus a dry run of the launch, so missing rights show up before a real --refresh."""
+    if not uses_instance(state):
+        raise SystemExit("ERROR: traffic does not use a NAT instance.")
+    if not outbound_works(session.client("lambda")):
+        raise SystemExit("ERROR: no internet through the NAT instance.")
+    group = instance_group(state["instance"])
+    arguments = launch_arguments(newest_image(session), state["subnet_id"], group)
+    try:
+        session.client("ec2").run_instances(**arguments, DryRun=True)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "DryRunOperation":
+            raise SystemExit(f"ERROR: launching a new instance would fail: {exc.response['Error']['Code']}") from exc
+    print("  [ok] outbound traffic works, a replacement could be started")
+
+
+def monitor(session, state: dict) -> None:
+    """Daily outbound check by the function itself. It fails without internet; the alarm sends the mail.
+
+    The mail does not depend on the NAT instance: CloudWatch sends it from outside the VPC.
+    """
+    lmb, events = session.client("lambda"), session.client("events")
+    topic_arn = find_topic(session.client("sns"))
+    if not topic_arn:
+        raise SystemExit("ERROR: SNS topic not found, the alarm would reach nobody. Nothing changed.")
+    payload = json.dumps({"action": "outbound_check"})
+    response = lmb.invoke(FunctionName=TEST_FUNCTION, Payload=payload.encode())
+    result = json.loads(response["Payload"].read())
+    if "FunctionError" in response or result.get("outbound") != "ok":
+        raise SystemExit("ERROR: outbound_check failed or is not deployed yet. Nothing changed.")
+
+    function_arn = lmb.get_function_configuration(FunctionName=TEST_FUNCTION)["FunctionArn"]
+    rule_arn = events.put_rule(
+        Name=CHECK_RULE, ScheduleExpression=CHECK_SCHEDULE, State="ENABLED",
+        Description="Daily check that the Lambda functions reach the internet through the NAT instance",
+    )["RuleArn"]
+    with contextlib.suppress(lmb.exceptions.ResourceConflictException):  # already allowed
+        lmb.add_permission(
+            FunctionName=TEST_FUNCTION, StatementId=CHECK_RULE, Action="lambda:InvokeFunction",
+            Principal="events.amazonaws.com", SourceArn=rule_arn,
+        )
+    failed = events.put_targets(Rule=CHECK_RULE, Targets=[{"Id": "1", "Arn": function_arn, "Input": payload}])
+    if failed.get("FailedEntryCount"):
+        raise SystemExit("ERROR: the schedule has no target. Run --monitor again.")
+    session.client("cloudwatch").put_metric_alarm(**check_alarm_arguments(topic_arn))
+    print(f"  [ok] daily check ({CHECK_SCHEDULE}) and alarm {CHECK_ALARM}")
+
+
+def check_alarm_arguments(topic_arn: str) -> dict:
+    return {
+        "AlarmName": CHECK_ALARM,
+        "AlarmDescription": (
+            f"{TEST_FUNCTION} failed. Around 04:30 UTC: the daily outbound check, so the NAT instance probably "
+            "forwards nothing (scripts/setup_nat_instance.py). Any other time: a request crashed or timed out."
+        ),
+        "Namespace": "AWS/Lambda",
+        "MetricName": "Errors",
+        "Dimensions": [{"Name": "FunctionName", "Value": TEST_FUNCTION}],
+        "Statistic": "Sum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [topic_arn],
+    }
+
+
 def rollback(session, state: dict) -> None:
     if not state["gateway"]:
         raise SystemExit("ERROR: the NAT gateway no longer exists. Create one with scripts/setup_vpc.py.")
@@ -358,6 +504,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     step = parser.add_mutually_exclusive_group()
     for flag, action in (
+        ("--check", check), ("--refresh", refresh), ("--monitor", monitor),
         ("--create", create), ("--switch", switch), ("--rollback", rollback), ("--delete-gateway", delete_gateway),
     ):
         step.add_argument(flag, dest="action", action="store_const", const=action)

@@ -2,7 +2,7 @@
 import json
 
 from aiplatform.loop import run_preserving_loop
-from aiplatform.smoke import handle_smoke_test
+from aiplatform.smoke import handle_smoke_test, outbound_check
 from apps.rag_demo.main import app
 from mangum import Mangum
 
@@ -112,6 +112,8 @@ def handler(event, context):
     if event.get("action") == "run_migrations":
         applied = run_preserving_loop(_run_migrations())
         return {"status": "ok", "applied": applied}
+    if event.get("action") == "outbound_check":  # daily, see scripts/setup_nat_instance.py --monitor
+        return outbound_check()
     if event.get("action") == "integrity_check":
         return {"status": "ok", **run_preserving_loop(_integrity_check())}
     if event.get("action") == "list_documents":

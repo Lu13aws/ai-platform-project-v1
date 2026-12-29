@@ -1,0 +1,70 @@
+name: NAT instance
+
+# Manual only: Actions > NAT instance > Run workflow (on main).
+#   check   = does outbound traffic work, and could a new instance be started? Changes nothing.
+#   replace = new instance from the newest Amazon Linux image, move the route, test, terminate the old
+#             one. If the test fails, the route goes back. Takes about 5 minutes; open outbound
+#             connections break at the switch, so do not run it during the pipelines
+#             (Monday 06:00-08:30, Tuesday 08:30, 1st and 2nd of the month 03:00-09:30 UTC).
+#
+# Plan: once per quarter, and at once after a critical security bulletin for the kernel or iptables.
+# AWS access via OIDC with a role of its own (scripts/setup_github_oidc.py --nat-role).
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "check = test only, changes nothing; replace = swap the instance for a patched one"
+        required: true
+        type: choice
+        default: check
+        options:
+          - check
+          - replace
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for AWS
+
+concurrency:
+  group: nat-instance
+  cancel-in-progress: false
+
+jobs:
+  nat:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Role of this workflow (same account as the deploy role)
+        id: role
+        env:
+          DEPLOY_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          ARN="${DEPLOY_ROLE%/*}/ai-platform-nat-maintenance"
+          echo "::add-mask::$ARN"
+          echo "arn=$ARN" >> "$GITHUB_OUTPUT"
+
+      - name: AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: eu-central-1
+          mask-aws-account-id: true
+
+      - name: Check
+        run: uv run python scripts/setup_nat_instance.py --check
+
+      - name: Replace
+        if: inputs.action == 'replace'
+        run: uv run python scripts/setup_nat_instance.py --refresh
