@@ -285,7 +285,7 @@ The `docker/postgres/init.sql` script enables the `vector` and `uuid-ossp` exten
 
 | Lambda | Memory | Timeout | Schedule (UTC) |
 |---|---|---|---|
-| `ai-platform-rag-demo` (RAG demo + Knowledge Platform API) | 512 MB | 60 s | on request |
+| `ai-platform-rag-demo` (RAG demo + Knowledge Platform API) | 512 MB | 60 s | on request; outbound check daily 04:30 |
 | `ai-platform-corp-api` | 512 MB | 30 s | on request |
 | `ai-platform-radar-pipeline` | 512 MB | 900 s | Monday 06:00 |
 | `ai-platform-token-price-pipeline` | 512 MB | 600 s | Monday 07:00 |
@@ -316,7 +316,7 @@ AWS IAM checks the role's trust policy
 S3 · CloudFront · ECR · Lambda (only what the role allows)
 ```
 
-The role `ai-platform-github-deploy` trusts only this repository on `main`. It cannot change IAM, read Secrets Manager or touch `ai-platform-corp-api`. `scripts/setup_github_oidc.py` creates it and only has to run again when the rights change. It needs an admin login; AWS CloudShell is enough, so no local setup or key is required.
+The role `ai-platform-github-deploy` trusts only this repository on `main`. It cannot change IAM, read Secrets Manager or touch `ai-platform-corp-api`. `nat-instance.yml` uses a second role, `ai-platform-nat-maintenance`, limited to the NAT instance (`setup_github_oidc.py --nat-role`). `scripts/setup_github_oidc.py` creates it and only has to run again when the rights change. It needs an admin login; AWS CloudShell is enough, so no local setup or key is required.
 
 **Manual redeploy after code changes (alternative to the workflow above; all functions share the same image, but each is pinned to its own digest):**
 
@@ -453,7 +453,8 @@ Current setting (2026-09-26): one monthly AWS budget of 50 USD with e-mail alert
 
 The NAT gateway (about 39 USD/month) was replaced by a NAT instance (about 4 USD/month) on 2026-12-22 and
 deleted on 2026-12-29, so the run rate above drops by about 34 USD per month before tax (list prices, not yet
-confirmed by a bill). The script shows the state and replaces a failed instance; the trade-off is described there.
+confirmed by a bill). The script shows the state and replaces a failed instance; the trade-off is described in
+[ADR 0012](docs/adr/0012-nat-instance-replaced-not-patched.md).
 
 Unlike the gateway, the instance is ours to maintain. It is replaced instead of patched: once per quarter, and at
 once after a critical security bulletin, with the workflow `nat-instance.yml`. It starts a second instance from
@@ -528,6 +529,8 @@ Updated `pyproject.toml` (`packages`, `src`, `coverage.source`) and `Makefile` (
 - Lambda's `Errors` metric counts only unhandled errors, timeouts and out-of-memory; an error the handler catches returns normally. A pipeline that catches its own errors needs its own failure notification, or a log metric filter on its failure line added to the alarm (`scripts/setup_pipeline_alarms.py`)
 - SNS e-mail subjects must be ASCII; transliterate umlauts before publishing
 - Scripts that read `infra/*.json` must resolve the path from the repository root, not the working directory — run from `scripts/`, a deploy created a Lambda without its VPC configuration
+- T4g, T3 and T3a instances get no CPU launch credits. In standard mode a new t4g.nano starts at its 5 % baseline, so installing one package at boot can take more than 10 minutes; use unlimited mode or an image that needs no setup
+- Play a recovery procedure through once before it is needed: the simulated replacement of the NAT instance passed, the first real one did not
 - A cloud access key does not belong in CI secrets if the provider supports OIDC. A stored key works from anywhere until someone revokes it; an OIDC role gives each run temporary credentials and accepts only the named repository and branch
 - Replace a key in this order: create the new role, prove every deploy works with it, deactivate the old key, check its last use, then delete the CI secrets. One CI user served two repositories here, so both had to be migrated before its key could go
 - A variable set in the Lambda environment wins over the value loaded from Secrets Manager, so a forgotten copy would also stop key rotation from taking effect; check the live environments, not only the deploy scripts
@@ -922,7 +925,8 @@ The synthesis pipeline keeps its own alarm (see above), and the NAT instance has
 - Every chat request is measured without storing the question (tokens, duration, hits, errors); the new monitoring page shows quality, cost, stability and model shutdowns, also for the AI Consulting Accelerator ([ADR 0011](docs/adr/0011-monitoring-page-in-the-platform.md))
 - Platform UI follows the bridging data brand guideline
 - NAT instance (t4g.nano) replaces the NAT gateway, deleted on 2026-12-29: about 34 USD per month less at list prices, not yet confirmed by a bill
-- PRs #81–#87; unit tests 351 → 458
+- The NAT instance has an upkeep routine: replaced by workflow once per quarter, outbound check every day, two alarms ([ADR 0012](docs/adr/0012-nat-instance-replaced-not-patched.md)). First real replacement on 2026-12-29: the first run timed out and went back to the old instance, the second took about 2 minutes
+- PRs #81–#90; unit tests 351 → 476
 
 ### 20261222 — Deploys without stored AWS keys
 

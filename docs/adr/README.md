@@ -20,3 +20,4 @@ A decision is never edited away: if it changes, a new ADR supersedes the old one
 | [0009](0009-public-llm-daily-cap.md) | Hard daily cap on LLM calls from public endpoints | Accepted |
 | [0010](0010-ai-chat-reads-pipeline-tables.md) | AI Chat reads dated facts from the pipeline tables | Accepted |
 | [0011](0011-monitoring-page-in-the-platform.md) | Monitoring as a page of the platform, no BI server | Accepted |
+| [0012](0012-nat-instance-replaced-not-patched.md) | NAT instance instead of a gateway, replaced instead of patched | Accepted |
