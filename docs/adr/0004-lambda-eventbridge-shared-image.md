@@ -23,4 +23,4 @@ and each function selects its handler with an `ImageConfig.Command` override.
 - Runs are capped at the 15-minute Lambda limit, which also acts as a cost guard.
 - Lambdas in the private VPC need a NAT for outbound calls. Until 2026-12 this was a NAT gateway, the largest
   fixed cost (about 39 USD/month). Since 2026-12-22 it is a NAT instance (t4g.nano, about 4 USD/month):
-  a single machine without failover, watched by an alarm (`scripts/setup_nat_instance.py`).
+  a single machine without failover, see [0012](0012-nat-instance-replaced-not-patched.md).
