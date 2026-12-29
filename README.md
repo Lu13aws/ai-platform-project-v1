@@ -14,7 +14,7 @@ Modular AI knowledge platform built on AWS using PostgreSQL + pgvector, FastAPI,
 The system ingests structured and unstructured documents, chunks and embeds them, and retrieves grounded answers with source references in response to natural language questions.
 Designed as a reusable foundation for multiple applications — RAG demo, technology radar, regulatory radar, competitor radar, private knowledge hub, and a corporate LLM prototype — all sharing the same ingestion, retrieval, and agent infrastructure.
 
-**Live:** [platform.bridging-data.com](https://platform.bridging-data.com) — full Knowledge Platform with Cognito login (accounts are created by the owner; self-registration closed since 2026-09-26), Technology Radar, Competitor Intelligence, Regulatory Radar, AI Chat, Skills Hub, and Corporate Chat (Phase 6).
+**Live:** [platform.bridging-data.com](https://platform.bridging-data.com) — full Knowledge Platform with Cognito login (accounts are created by the owner; self-registration closed since 2026-09-26), Technology Radar, Competitor Intelligence, Regulatory Radar, AI Chat, Monitoring and Skills Hub. The Corporate Chat (Phase 6) runs only for demos, its database is restored on demand.
 
 ---
 
@@ -25,11 +25,11 @@ ai-platform-project-v1/
 ├── aiplatform/             # Shared platform library (installable Python package)
 │   ├── settings.py         # Pydantic BaseSettings — single source of truth for config
 │   ├── llm/                # LLM provider abstraction (OpenAI + Anthropic, swappable)
-│   ├── storage/            # SQLAlchemy models, async DB engine, S3 wrapper, radar models
 │   ├── ingestion/          # Document loaders, chunker, deduplication (hash-based)
 │   ├── retrieval/          # Embedder, pgvector search, hybrid retriever
-│   ├── storage/            # SQLAlchemy models: models.py, radar_models.py, competitor_models.py,
-│   │                       # regulatory_models.py, content_models.py (linkedin_posts + status)
+│   ├── storage/            # Async DB engine, S3 wrapper, SQLAlchemy models: models.py, radar_models.py, competitor_models.py,
+│   │                       # regulatory_models.py, content_models.py (linkedin_posts + status),
+│   │                       # usage_models.py (daily cap, chat metrics without question text)
 │   └── agents/             # CollectorAgent, AnalyzerAgent, ChangeDetectionAgent,
 │                           # ReporterAgent, NotifierAgent, CleanupAgent,
 │                           # ReportIndexerAgent (auto-indexes S3 reports into vector store),
@@ -48,13 +48,13 @@ ai-platform-project-v1/
 │   ├── radar_pipeline/     # Phase 2 — Weekly Lambda handler (EventBridge trigger, Mon 06:00 UTC)
 │   ├── competitor_pipeline/ # Phase 5 — Weekly Lambda handler (Mon 08:00 UTC)
 │   ├── regulatory_pipeline/ # Phase 4 — Monthly Lambda handler (1st of month, 07:00 UTC)
-│   ├── knowledge_platform/ # Phase 3+ — Knowledge Hub API (skills, ingest-skill, agents, chat)
+│   ├── knowledge_platform/ # Phase 3+ — Knowledge Platform API (AI Chat, reports, skills, agents, monitoring)
 │   ├── token_price_pipeline/ # Token Price Radar — Weekly Lambda handler (Mon 07:00 UTC)
 │   ├── synthesis_pipeline/ # Phase 7 — Monthly Lambda handler (2nd of month, 09:00 UTC), drafts only
 │   ├── content_creator/    # Content Creator Lambda — weekly draft generation (Tue 08:30 UTC)
 │   │   └── lambda_handler.py  # Runs ContentCreatorAgent only; publishing via UI review flow
 │   ├── knowledge_platform_ui/ # Phase 5+ — Next.js SPA deployed on platform.bridging-data.com
-│   │   ├── src/app/        # Pages: dashboard, chat, reports, agents, skills, linkedin, corp, login
+│   │   ├── src/app/        # Pages: dashboard, chat, reports, monitoring, agents, skills, linkedin, corp, login
 │   │   ├── src/components/ # AppShell (auth guard), Sidebar (corp-admin gated items)
 │   │   └── src/lib/        # api.ts, platform-auth.ts (Cognito + group claims), corp-api.ts
 │   ├── corp_api/           # Phase 6 — Corporate LLM API (Cognito-protected)
@@ -109,7 +109,7 @@ ai-platform-project-v1/
 
 ![Current architecture, December 2026](docs/architecture-current.png)
 
-Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764693802091345&cot=14
+Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764693802091345&cot=14 (the image above is newer: NAT instance and `gpt-6-luna`)
 
 - One AWS account, region eu-central-1; only the ACM certificate for CloudFront lives in us-east-1
 - All nine Lambda functions run in the private subnets of `ai-platform-vpc` with one security group; outbound traffic (LLM APIs, sources, LinkedIn) leaves through a NAT instance (t4g.nano, since 2026-12-22)
@@ -191,10 +191,11 @@ Source Document (PDF / DOCX / TXT / MD / HTML / CSV / JSON)
 → Amazon S3 (raw document archive)
 ```
 
-**Query / Retrieval:**
+**Query / Retrieval (public RAG demo):**
 
 ```
 User Question
+→ LLM rewrites it into an English search query
 → Query Embedder (same model as ingestion)
 → pgvector Cosine Similarity Search (HNSW index, top-k chunks)
 → Context Builder (chunks + source labels)
@@ -204,6 +205,18 @@ User Question
 → FastAPI JSON Response
 → Portfolio Widget (bridging-data.com/ai-demo)
 ```
+
+**AI Chat (platform.bridging-data.com, since 2026-12-24):**
+
+```
+User Question
+→ LLM plan: source (news, radar, prices, regulatory, documents), names, start date, category
+→ news / radar / prices / regulatory: fixed queries read dated rows from the pipeline tables
+  documents, or no matching rows: vector search as above
+→ LLM answer with dates + Source References
+```
+
+The model never writes SQL. Still single-pass, with two LLM calls per question; reasons in [ADR 0010](docs/adr/0010-ai-chat-reads-pipeline-tables.md).
 
 ---
 
@@ -249,6 +262,8 @@ The `docker/postgres/init.sql` script enables the `vector` and `uuid-ossp` exten
   - Ingest: `POST /api/v1/ingest`
   - Radar entries: `GET /api/v1/radar/entries?category=Adopt`
   - Latest radar report: `GET /api/v1/radar/report/latest`
+  - AI Chat: `POST /api/v1/kp/query`
+  - Monitoring: `GET /api/v1/kp/monitoring`
   - CORS: `https://bridging-data.com`, `https://platform.bridging-data.com`
 
 - **Corporate API (Phase 6):** `https://<CORP_API_ID>.execute-api.eu-central-1.amazonaws.com`
@@ -387,7 +402,7 @@ rag-demo query "What are the pillars of the AWS Well-Architected Framework?"
 **Run tests:**
 
 ```bash
-make test-unit          # 351 tests, no Docker required
+make test-unit          # 458 tests, no Docker required
 make test-integration   # requires make dev-up + make migrate
 ```
 
@@ -407,10 +422,9 @@ make type-check         # mypy
 
 | Source | Format | Notes |
 |---|---|---|
-| AWS Whitepapers | PDF | Public, no license restrictions |
-| NIST Frameworks | PDF | US government public domain |
-| OWASP Documentation | PDF / HTML | Open source, CC license |
-| Data Governance Guides | PDF | Public |
+| AWS Well-Architected Framework | PDF | Public AWS documentation |
+| NIST Cybersecurity Framework 2.0 | PDF | US government publication; replaced version 1.1 on 2026-12-24 |
+| NIST SP 800-61r2 (incident handling) | PDF | US government publication |
 
 All sources are public documents. No personal or confidential data is used in Phase 1.
 
@@ -872,7 +886,7 @@ uv run python scripts/setup_pipeline_alarms.py --dry-run
 uv run python scripts/setup_pipeline_alarms.py          # idempotent, no redeploy needed
 ```
 
-The synthesis pipeline keeps its own alarm (see above). 7 alarms in total, inside CloudWatch's 10 free alarms.
+The synthesis pipeline keeps its own alarm (see above), and the NAT instance has one that reboots it when it hangs. 8 alarms in total, inside CloudWatch's 10 free alarms.
 
 ---
 
@@ -881,18 +895,25 @@ The synthesis pipeline keeps its own alarm (see above). 7 alarms in total, insid
 ### Infrastructure
 - CDK / Terraform for all AWS resources (currently manual scripts)
 - WAF rules for rate limiting at edge
-- CloudWatch dashboards for query latency and embedding costs
-
-### Portfolio Integration
-- Project card on bridging-data.com linking to platform.bridging-data.com
 
 ### Observability
 - Structured JSON logging with correlation IDs
-- Alerting on LLM error rates and cost thresholds (failure alarms exist for all scheduled pipelines, see Pipeline Alarms; nothing yet on error rates or LLM cost)
+- Alerts on LLM error rates and cost (the monitoring page shows them for the chats, but sends no mail; failure alarms exist for all scheduled pipelines, see Pipeline Alarms)
+- Token cost of the pipelines (only chat requests are measured so far)
 
 ---
 
 ## Project Progress
+
+### 20261229 — AI Chat with dated answers, monitoring page, new model, cheaper network
+
+- AI Chat plans each question and reads dated facts from the pipeline tables; 10 of 10 test questions usable, before 4 ([ADR 0010](docs/adr/0010-ai-chat-reads-pipeline-tables.md))
+- `gpt-6-luna` replaces `gpt-4o-mini`, which OpenAI shuts down on 2027-01-14. All functions are switched except `ai-platform-corp-api` (offline between demos). The first scheduled pipeline runs with the new model are due in January 2027
+- Public demo: NIST CSF 2.0 instead of 1.1, sources no longer show local file paths
+- Every chat request is measured without storing the question (tokens, duration, hits, errors); the new monitoring page shows quality, cost, stability and model shutdowns, also for the AI Consulting Accelerator ([ADR 0011](docs/adr/0011-monitoring-page-in-the-platform.md))
+- Platform UI follows the bridging data brand guideline
+- NAT instance (t4g.nano) replaces the NAT gateway, deleted on 2026-12-29: about 34 USD per month less at list prices, not yet confirmed by a bill
+- PRs #81–#87; unit tests 351 → 458
 
 ### 20261222 — Deploys without stored AWS keys
 
