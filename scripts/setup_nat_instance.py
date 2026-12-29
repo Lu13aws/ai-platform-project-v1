@@ -227,7 +227,10 @@ def launch_arguments(ami_id: str, subnet_id: str, sg_id: str) -> dict:
             "DeviceName": "/dev/xvda",
             "Ebs": {"VolumeSize": 8, "VolumeType": "gp3", "Encrypted": True, "DeleteOnTermination": True},
         }],
-        "CreditSpecification": {"CpuCredits": "standard"},  # no surplus charges under load
+        # T4g gets no launch credits: in standard mode a new nano is held at 5 % CPU, and installing one
+        # package took longer than 10 minutes. The burst of the setup is paid back within the day; only a
+        # sustained load would cost extra (0.04 USD per vCPU hour).
+        "CreditSpecification": {"CpuCredits": "unlimited"},
         "MetadataOptions": {"HttpTokens": "required"},
         "TagSpecifications": tags("instance", NAT_NAME) + tags("volume", NAT_NAME),
     }
