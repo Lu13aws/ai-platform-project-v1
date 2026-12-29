@@ -83,7 +83,7 @@ ai-platform-project-v1/
 │   ├── VISION.md           # One-page vision, goals and scope
 │   ├── adr/                # Architecture Decision Records (why the platform is built this way)
 │   ├── phase7/             # Phase 7: CONCEPT.md (plan, decisions), REPORT_SCHEMA.md (output contract)
-│   ├── architecture-current.png # Current architecture (December 2026)
+│   ├── architecture-current.svg # Current architecture (December 2026), source; .png is the export
 │   └── *.jpg               # Architecture diagrams per phase (history)
 ├── research/
 │   └── phase6/             # Compliance mapping (NIST AI RMF, GDPR/DSG, AWS WAF)
@@ -109,7 +109,7 @@ ai-platform-project-v1/
 
 ![Current architecture, December 2026](docs/architecture-current.png)
 
-Interactive board: https://miro.com/app/board/uXjVHErgZ40=/?moveToWidget=3458764693802091345&cot=14 (the image above is newer: NAT instance and `gpt-6-luna`)
+Source of the diagram: [`docs/architecture-current.svg`](docs/architecture-current.svg), a text file that can be edited without a drawing tool. The PNG is exported from it.
 
 - One AWS account, region eu-central-1; only the ACM certificate for CloudFront lives in us-east-1
 - All nine Lambda functions run in the private subnets of `ai-platform-vpc` with one security group; outbound traffic (LLM APIs, sources, LinkedIn) leaves through a NAT instance (t4g.nano, since 2026-12-22)
