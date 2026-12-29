@@ -242,3 +242,9 @@ def test_test_event_matches_the_public_query_route():
     event = nat.test_event()
     QueryRequest(**json.loads(event["body"]))
     assert event["rawPath"] in [f"/api/v1{route.path}" for route in router.routes]
+
+
+def test_a_failed_setup_shows_its_log_without_addresses():
+    console = "kernel: 10.0.0.1 up\n[  30.1] cloud-init[1610]: + dnf install\n[  31.0] cloud-init[1610]: no route to 10.0.1.7"
+    log = nat.setup_log(console)
+    assert log.splitlines() == ["[  30.1] cloud-init[1610]: + dnf install", "[  31.0] cloud-init[1610]: no route to <ip>"]

@@ -403,7 +403,7 @@ rag-demo query "What are the pillars of the AWS Well-Architected Framework?"
 **Run tests:**
 
 ```bash
-make test-unit          # 475 tests, no Docker required
+make test-unit          # 476 tests, no Docker required
 make test-integration   # requires make dev-up + make migrate
 ```
 
@@ -458,7 +458,8 @@ confirmed by a bill). The script shows the state and replaces a failed instance;
 Unlike the gateway, the instance is ours to maintain. It is replaced instead of patched: once per quarter, and at
 once after a critical security bulletin, with the workflow `nat-instance.yml`. It starts a second instance from
 the newest Amazon Linux image, moves the route, tests, and terminates the old one last; a failed test moves the
-route back. A daily check by `ai-platform-rag-demo` (04:30 UTC) sends a mail when nothing gets out.
+route back. A new T4g starts without CPU credits, so it runs in unlimited mode; in standard mode the setup was
+throttled to 5 % CPU and timed out. A daily check by `ai-platform-rag-demo` (04:30 UTC) sends a mail when nothing gets out.
 
 ```bash
 uv run python scripts/setup_nat_instance.py             # show the current state, change nothing

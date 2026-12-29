@@ -41,6 +41,7 @@ beyond repair, terminate it and run --create and --switch; until then the functi
 import argparse
 import contextlib
 import json
+import re
 import sys
 import time
 
@@ -70,7 +71,8 @@ chmod 600 /swapfile
 mkswap /swapfile
 swapon /swapfile
 echo '/swapfile none swap sw 0 0' >> /etc/fstab
-dnf install -y iptables-services
+for attempt in 1 2 3 4 5; do dnf install -y iptables-services && break; sleep 15; done
+rpm -q iptables-services
 echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/90-nat.conf
 sysctl -p /etc/sysctl.d/90-nat.conf
 systemctl enable --now iptables
@@ -225,7 +227,10 @@ def launch_arguments(ami_id: str, subnet_id: str, sg_id: str) -> dict:
             "DeviceName": "/dev/xvda",
             "Ebs": {"VolumeSize": 8, "VolumeType": "gp3", "Encrypted": True, "DeleteOnTermination": True},
         }],
-        "CreditSpecification": {"CpuCredits": "standard"},  # no surplus charges under load
+        # T4g gets no launch credits: in standard mode a new nano is held at 5 % CPU, and installing one
+        # package took longer than 10 minutes. The burst of the setup is paid back within the day; only a
+        # sustained load would cost extra (0.04 USD per vCPU hour).
+        "CreditSpecification": {"CpuCredits": "unlimited"},
         "MetadataOptions": {"HttpTokens": "required"},
         "TagSpecifications": tags("instance", NAT_NAME) + tags("volume", NAT_NAME),
     }
@@ -254,6 +259,13 @@ def find_topic(sns) -> str:
             if topic["TopicArn"].endswith(f":{TOPIC_NAME}"):
                 return topic["TopicArn"]
     return ""
+
+
+def setup_log(output: str) -> str:
+    """Last lines our own setup wrote to the console, without IP addresses (workflow logs are public)."""
+    lines = [line for line in output.splitlines() if "cloud-init[" in line]
+    text = "\n".join(line.strip()[:200] for line in lines[-30:])
+    return re.sub(r"\b\d{1,3}(\.\d{1,3}){3}\b", "<ip>", text)
 
 
 def is_ready(ec2, instance_id: str) -> bool:
@@ -298,6 +310,9 @@ def prepare(ec2, instance_id: str) -> None:
         if is_ready(ec2, instance_id):
             return
         time.sleep(15)
+    output = ec2.get_console_output(InstanceId=instance_id, Latest=True).get("Output", "")
+    print(f"  console of the new instance ({len(output)} characters), last lines of the setup:")
+    print(setup_log(output) or "  none")
     raise SystemExit("ERROR: the instance did not report ready. Traffic is unchanged; do not switch.")
 
 
