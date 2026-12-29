@@ -80,3 +80,18 @@ def test_deactivate_ci_keys_never_deletes():
 def test_no_workflow_uses_stored_aws_keys():
     for wf in (Path(__file__).resolve().parents[2] / ".github/workflows").glob("*.yml"):
         assert "AWS_ACCESS_KEY_ID" not in wf.read_text(), wf.name
+
+
+def test_nat_role_can_only_touch_the_nat_instance():
+    stmts = oidc.nat_policy(ACCOUNT, "rtb-1", "subnet-1", "sg-1")["Statement"]
+    by_sid = {s["Sid"]: s for s in stmts}
+    actions = {a for s in stmts for a in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])}
+    assert not any(a.startswith(("iam:", "secretsmanager:", "s3:", "rds:")) or a.endswith("*") for a in actions)
+    # a wildcard resource only for read-only calls
+    open_actions = [a for s in stmts if s["Resource"] == "*" for a in s["Action"]]
+    assert all(a.startswith("ec2:Describe") or a == "sns:ListTopics" for a in open_actions)
+    assert by_sid["ManageNatInstances"]["Condition"]["StringEquals"] == {
+        "aws:ResourceTag/Name": "ai-platform-nat-instance"
+    }
+    assert by_sid["LaunchOnlyNatInstances"]["Condition"]["StringEquals"]["ec2:InstanceType"] == "t4g.nano"
+    assert by_sid["MoveTheRoute"]["Resource"].endswith(":route-table/rtb-1")

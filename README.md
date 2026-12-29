@@ -303,6 +303,7 @@ The `docker/postgres/init.sql` script enables the `vector` and `uuid-ossp` exten
 |---|---|---|
 | `deploy-platform-ui.yml` | push to `main` with UI changes, or manual | build, sync to S3, CloudFront invalidation |
 | `deploy-lambda.yml` | manual | build the image, update one function, smoke test |
+| `nat-instance.yml` | manual | `check`: outbound test, changes nothing; `replace`: swap the NAT instance for a patched one |
 | `check-lambda-env.yml` | manual | read-only check for secrets left in Lambda environments (prints names, never values) |
 
 GitHub holds no AWS access key. Each run proves its identity to AWS with a signed OIDC token and gets temporary credentials that expire after about an hour:
@@ -402,7 +403,7 @@ rag-demo query "What are the pillars of the AWS Well-Architected Framework?"
 **Run tests:**
 
 ```bash
-make test-unit          # 458 tests, no Docker required
+make test-unit          # 475 tests, no Docker required
 make test-integration   # requires make dev-up + make migrate
 ```
 
@@ -452,10 +453,17 @@ Current setting (2026-09-26): one monthly AWS budget of 50 USD with e-mail alert
 
 The NAT gateway (about 39 USD/month) was replaced by a NAT instance (about 4 USD/month) on 2026-12-22 and
 deleted on 2026-12-29, so the run rate above drops by about 34 USD per month before tax (list prices, not yet
-confirmed by a bill). The script shows the state and replaces a failed instance; the trade-off is described there:
+confirmed by a bill). The script shows the state and replaces a failed instance; the trade-off is described there.
+
+Unlike the gateway, the instance is ours to maintain. It is replaced instead of patched: once per quarter, and at
+once after a critical security bulletin, with the workflow `nat-instance.yml`. It starts a second instance from
+the newest Amazon Linux image, moves the route, tests, and terminates the old one last; a failed test moves the
+route back. A daily check by `ai-platform-rag-demo` (04:30 UTC) sends a mail when nothing gets out.
 
 ```bash
 uv run python scripts/setup_nat_instance.py             # show the current state, change nothing
+uv run python scripts/setup_nat_instance.py --refresh   # what the workflow runs
+uv run python scripts/setup_nat_instance.py --monitor   # set up the daily check and its alarm (once)
 uv run python scripts/setup_nat_instance.py --create    # after terminating a failed instance, then --switch
 ```
 
@@ -886,7 +894,7 @@ uv run python scripts/setup_pipeline_alarms.py --dry-run
 uv run python scripts/setup_pipeline_alarms.py          # idempotent, no redeploy needed
 ```
 
-The synthesis pipeline keeps its own alarm (see above), and the NAT instance has one that reboots it when it hangs. 8 alarms in total, inside CloudWatch's 10 free alarms.
+The synthesis pipeline keeps its own alarm (see above), and the NAT instance has two: one reboots it when it hangs, one reports errors of `ai-platform-rag-demo`, which also runs the daily outbound check. 9 alarms in total, inside CloudWatch's 10 free alarms.
 
 ---
 

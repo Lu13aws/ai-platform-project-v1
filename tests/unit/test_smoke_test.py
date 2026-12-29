@@ -3,7 +3,8 @@
 import importlib
 import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
+from urllib.error import HTTPError, URLError
 
 import pytest
 from aiplatform import smoke
@@ -84,3 +85,20 @@ def test_direct_invoke_engine_is_unpooled_and_separate_from_the_shared_engine():
     assert oneshot.pool.__class__.__name__ == "NullPool"
     assert oneshot is not engine
     assert oneshot.url == engine.url
+
+
+@pytest.mark.parametrize(
+    ("errors", "reached"),
+    [
+        ([HTTPError("u", 401, "no key", {}, None)], True),
+        ([URLError("timeout"), HTTPError("u", 401, "no key", {}, None)], True),
+        ([URLError("timeout"), TimeoutError()], False),
+    ],
+)
+def test_outbound_check_raises_only_when_nothing_answers(monkeypatch, errors, reached):
+    monkeypatch.setattr(smoke.urllib.request, "urlopen", Mock(side_effect=errors))
+    if reached:
+        assert smoke.outbound_check() == {"outbound": "ok"}
+    else:
+        with pytest.raises(RuntimeError):
+            smoke.outbound_check()

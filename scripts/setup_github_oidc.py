@@ -9,6 +9,7 @@ Usage:
     uv run python scripts/setup_github_oidc.py --dry-run   # print what would be created
     uv run python scripts/setup_github_oidc.py             # create or update
     ... --website-repo OWNER/REPO    # also create the role that deploys the portfolio website
+    ... --nat-role                   # only the role that replaces the NAT instance
     ... --deactivate-ci-keys         # switch off the old CI access keys (nothing else)
 
 Needs only Python and boto3, so it also runs in AWS CloudShell with an admin login.
@@ -28,6 +29,13 @@ What this creates:
       trust  : only workflows of that repository running on branch main
       rights : write the website bucket, invalidate its CloudFront distribution
 
+  - with --nat-role, IAM role : ai-platform-nat-maintenance (nothing else is touched)
+      trust  : only workflows of Lu13aws/ai-platform-project-v1 running on branch main
+      rights : start a t4g.nano from an Amazon image in the public subnet, manage and terminate
+               instances named ai-platform-nat-instance only, change the private route table,
+               set the alarm of the instance, invoke ai-platform-rag-demo for the test.
+               No IAM: it cannot give the instance any AWS rights.
+
 --deactivate-ci-keys sets the access keys of the IAM user github-actions-portfolio to Inactive.
 Run it once both UI workflows have deployed with their role. Undo:
     aws iam update-access-key --user-name github-actions-portfolio --access-key-id <ID> --status Active
@@ -39,6 +47,8 @@ Undo:
     aws iam delete-role-policy --role-name ai-platform-github-deploy --policy-name deploy-lambda-code
     aws iam delete-role-policy --role-name ai-platform-github-deploy --policy-name deploy-platform-ui
     aws iam delete-role --role-name ai-platform-github-deploy
+    aws iam delete-role-policy --role-name ai-platform-nat-maintenance --policy-name replace-nat-instance
+    aws iam delete-role --role-name ai-platform-nat-maintenance
     (the OIDC provider can stay; without a role that trusts it, it grants nothing)
 """
 
@@ -46,6 +56,7 @@ import argparse
 import json
 
 import boto3
+import setup_nat_instance as nat
 
 REGION = "eu-central-1"
 GITHUB_REPO = "Lu13aws/ai-platform-project-v1"
@@ -64,6 +75,8 @@ UI_DOMAIN = "platform.bridging-data.com"
 WEBSITE_ROLE_NAME = "bridging-data-website-deploy"
 WEBSITE_POLICY_NAME = "deploy-website"
 WEBSITE_DOMAIN = "bridging-data.com"
+NAT_ROLE_NAME = "ai-platform-nat-maintenance"
+NAT_POLICY_NAME = "replace-nat-instance"
 CI_USER = "github-actions-portfolio"  # IAM user whose stored keys the roles replace
 
 # Functions the workflow may update. ai-platform-corp-api is left out on purpose: it serves
@@ -140,6 +153,120 @@ def permissions_policy(account_id: str) -> dict:
             },
         ],
     }
+
+
+def nat_policy(account_id: str, route_table_id: str, subnet_id: str, sg_id: str) -> dict:
+    """What scripts/setup_nat_instance.py --check and --refresh need."""
+    ec2 = f"arn:aws:ec2:{REGION}:{account_id}"
+    nat_only = {"StringEquals": {"aws:ResourceTag/Name": nat.NAT_NAME}}
+    return {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                # AWS does not scope these read-only calls to single resources.
+                "Sid": "Discover",
+                "Effect": "Allow",
+                "Action": [
+                    "ec2:DescribeInstances",
+                    "ec2:DescribeNatGateways",
+                    "ec2:DescribeRouteTables",
+                    "ec2:DescribeSecurityGroups",
+                    "ec2:DescribeSubnets",
+                    "ec2:DescribeVpcs",
+                    "sns:ListTopics",
+                ],
+                "Resource": "*",
+            },
+            {
+                "Sid": "NewestImage",
+                "Effect": "Allow",
+                "Action": "ssm:GetParameter",
+                "Resource": f"arn:aws:ssm:{REGION}::parameter{nat.AMI_PARAMETER}",
+            },
+            {
+                "Sid": "LaunchOnlyNatInstances",
+                "Effect": "Allow",
+                "Action": "ec2:RunInstances",
+                "Resource": f"{ec2}:instance/*",
+                "Condition": {
+                    "StringEquals": {"ec2:InstanceType": nat.INSTANCE_TYPE, "aws:RequestTag/Name": nat.NAT_NAME},
+                },
+            },
+            {
+                "Sid": "LaunchFromAmazonImage",
+                "Effect": "Allow",
+                "Action": "ec2:RunInstances",
+                "Resource": f"arn:aws:ec2:{REGION}::image/*",
+                "Condition": {"StringEquals": {"ec2:Owner": "amazon"}},
+            },
+            {
+                "Sid": "LaunchIntoOurSubnet",
+                "Effect": "Allow",
+                "Action": "ec2:RunInstances",
+                "Resource": [
+                    f"{ec2}:subnet/{subnet_id}",
+                    f"{ec2}:security-group/{sg_id}",
+                    f"{ec2}:network-interface/*",
+                    f"{ec2}:volume/*",
+                ],
+            },
+            {
+                "Sid": "TagAtLaunch",
+                "Effect": "Allow",
+                "Action": "ec2:CreateTags",
+                "Resource": [f"{ec2}:instance/*", f"{ec2}:volume/*"],
+                "Condition": {"StringEquals": {"ec2:CreateAction": "RunInstances"}},
+            },
+            {
+                "Sid": "ManageNatInstances",
+                "Effect": "Allow",
+                "Action": [
+                    "ec2:GetConsoleOutput",
+                    "ec2:ModifyInstanceAttribute",
+                    "ec2:RebootInstances",
+                    "ec2:TerminateInstances",
+                ],
+                "Resource": f"{ec2}:instance/*",
+                "Condition": nat_only,
+            },
+            {
+                "Sid": "MoveTheRoute",
+                "Effect": "Allow",
+                "Action": "ec2:ReplaceRoute",
+                "Resource": f"{ec2}:route-table/{route_table_id}",
+            },
+            {
+                "Sid": "WatchTheNewInstance",
+                "Effect": "Allow",
+                "Action": "cloudwatch:PutMetricAlarm",
+                "Resource": f"arn:aws:cloudwatch:{REGION}:{account_id}:alarm:{nat.ALARM_NAME}",
+            },
+            {
+                "Sid": "TestThroughTheFunction",
+                "Effect": "Allow",
+                "Action": "lambda:InvokeFunction",
+                "Resource": f"arn:aws:lambda:{REGION}:{account_id}:function:{nat.TEST_FUNCTION}",
+            },
+        ],
+    }
+
+
+def nat_role(account_id: str) -> tuple[str, dict, str, dict[str, dict]]:
+    state = nat.discover(boto3.client("ec2", region_name=REGION))
+    if not nat.uses_instance(state):
+        raise SystemExit("ERROR: traffic does not use a NAT instance. Nothing changed.")
+    policy = nat_policy(
+        account_id,
+        state["route_table"]["RouteTableId"],
+        state["subnet_id"],
+        nat.instance_group(state["instance"]),
+    )
+    return (
+        NAT_ROLE_NAME,
+        trust_policy(account_id),
+        f"Replaces the NAT instance from {GITHUB_REPO}@{BRANCH} (OIDC, no stored keys)",
+        {NAT_POLICY_NAME: policy},
+    )
 
 
 def static_site_policy(account_id: str, bucket: str, distribution_id: str) -> dict:
@@ -237,35 +364,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="print the policies, change nothing")
     parser.add_argument("--website-repo", metavar="OWNER/REPO", help="also set up the website deploy role")
+    parser.add_argument("--nat-role", action="store_true", help=f"only set up {NAT_ROLE_NAME}")
     parser.add_argument("--deactivate-ci-keys", action="store_true", help=f"only deactivate the keys of {CI_USER}")
     args = parser.parse_args()
 
     iam = boto3.client("iam", region_name=REGION)
     if args.deactivate_ci_keys:
-        if args.dry_run or args.website_repo:
+        if args.dry_run or args.website_repo or args.nat_role:
             parser.error("--deactivate-ci-keys cannot be combined with other options")
         deactivate_ci_keys(iam)
         return
 
-    account_id = boto3.client("sts").get_caller_identity()["Account"]
-    cloudfront = boto3.client("cloudfront")
+    if args.nat_role and args.website_repo:
+        parser.error("--nat-role cannot be combined with --website-repo")
 
-    roles = [(
-        ROLE_NAME,
-        trust_policy(account_id),
-        f"GitHub Actions deploy from {GITHUB_REPO}@{BRANCH} (OIDC, no stored keys)",
-        {
-            POLICY_NAME: permissions_policy(account_id),
-            UI_POLICY_NAME: static_site_policy(account_id, *find_site(cloudfront, UI_DOMAIN)),
-        },
-    )]
-    if args.website_repo:
-        roles.append((
-            WEBSITE_ROLE_NAME,
-            trust_policy(account_id, args.website_repo),
-            f"GitHub Actions deploy of {WEBSITE_DOMAIN} (OIDC, no stored keys)",
-            {WEBSITE_POLICY_NAME: static_site_policy(account_id, *find_site(cloudfront, WEBSITE_DOMAIN))},
-        ))
+    account_id = boto3.client("sts").get_caller_identity()["Account"]
+    roles = [nat_role(account_id)] if args.nat_role else deploy_roles(account_id, args.website_repo)
 
     if args.dry_run:
         for name, trust, _, policies in roles:
@@ -277,16 +391,40 @@ def main() -> None:
 
     print("\n=== Step 1: OIDC provider ===")
     ensure_provider(iam, account_id)
-    print("\n=== Step 2: Deploy roles ===")
+    print("\n=== Step 2: Roles ===")
     arns = [ensure_role(iam, *role) for role in roles]
 
     print("\n=== Done ===")
     for arn in arns:
         print(f"  Role ARN : {arn}")
+    if args.nat_role:
+        print("\n.github/workflows/nat-instance.yml finds this role by its name, nothing to store in GitHub.")
+        return
     print(f"""
 {GITHUB_REPO} reads its role ARN from the repository secret AWS_DEPLOY_ROLE_ARN
 (GitHub > Settings > Secrets and variables > Actions).
 """)
+
+
+def deploy_roles(account_id: str, website_repo: str | None) -> list[tuple[str, dict, str, dict[str, dict]]]:
+    cloudfront = boto3.client("cloudfront")
+    roles = [(
+        ROLE_NAME,
+        trust_policy(account_id),
+        f"GitHub Actions deploy from {GITHUB_REPO}@{BRANCH} (OIDC, no stored keys)",
+        {
+            POLICY_NAME: permissions_policy(account_id),
+            UI_POLICY_NAME: static_site_policy(account_id, *find_site(cloudfront, UI_DOMAIN)),
+        },
+    )]
+    if website_repo:
+        roles.append((
+            WEBSITE_ROLE_NAME,
+            trust_policy(account_id, website_repo),
+            f"GitHub Actions deploy of {WEBSITE_DOMAIN} (OIDC, no stored keys)",
+            {WEBSITE_POLICY_NAME: static_site_policy(account_id, *find_site(cloudfront, WEBSITE_DOMAIN))},
+        ))
+    return roles
 
 
 if __name__ == "__main__":
